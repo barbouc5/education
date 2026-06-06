@@ -1,0 +1,12 @@
+server:
+  port: 8081 # Port pour le module AI, pour éviter les conflits avec le backend principal
+
+spring:
+  application:
+    name: scholar-mba-ai
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

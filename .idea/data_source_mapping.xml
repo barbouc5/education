@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="DataSourcePerFileMappings">
+    <file url="file://$PROJECT_DIR$/scholar-ia-backend/src/main/java/com/scholarmba/db/V001__create_scholar_mba_schema.sql" value="96fdc022-dc78-463e-a666-f4882ed85cff" />
+  </component>
+</project>
