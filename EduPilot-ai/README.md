@@ -63,6 +63,6 @@ mvn clean install
 mvn spring-boot:run
 ```
 
-Le module sera accessible sur `http://localhost:8081`.
-La documentation Swagger UI sera disponible sur `http://localhost:8081/swagger-ui.html`.
-Les spécifications OpenAPI seront disponibles sur `http://localhost:8081/v3/api-docs`.
+Le module sera accessible sur `http://localhost:8082`.
+La documentation Swagger UI sera disponible sur `http://localhost:8082/swagger-ui.html`.
+Les spécifications OpenAPI seront disponibles sur `http://localhost:8082/v3/api-docs`.
