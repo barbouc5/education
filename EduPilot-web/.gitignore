@@ -1,0 +1,43 @@
+# Angular / Node.js generated files
+/node_modules/
+/.angular/
+/dist/
+/coverage/
+/.cache/
+/.nyc_output/
+/out-tsc/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!*.env.example
+
+# Robot Framework local environment
+/e2e/.venv/
+
+# Robot Framework generated reports and diagnostics
+/e2e/results/*
+!/e2e/results/.gitkeep
+!/e2e/results/docker-compose/
+/e2e/results/docker-compose/*
+!/e2e/results/docker-compose/.gitkeep
+
+/e2e/results-k8s/*
+!/e2e/results-k8s/.gitkeep
+
+/e2e/results-openshift/*
+!/e2e/results-openshift/.gitkeep
+
+/e2e/**/failure-*.png
+/e2e/**/playwright-log.txt
+/e2e/**/browser/
+/e2e/**/traces/
+
+# Local logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
