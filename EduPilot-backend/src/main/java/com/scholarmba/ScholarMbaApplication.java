@@ -9,5 +9,4 @@ public class ScholarMbaApplication {
     public static void main(String[] args) {
         SpringApplication.run(ScholarMbaApplication.class, args);
     }
-
 }
