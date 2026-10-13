@@ -1,9 +1,18 @@
 server:
-  port: 8081 # Port pour le module AI, pour éviter les conflits avec le backend principal
+  port: 8082
 
 spring:
   application:
     name: scholar-mba-ai
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+ollama:
+  api-url: ${OLLAMA_API_URL:http://localhost:11434/api/generate}
+  model: ${OLLAMA_MODEL:gemma2:2b}
 
 springdoc:
   swagger-ui:

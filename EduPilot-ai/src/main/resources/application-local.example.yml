@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+ollama:
+  api-url: ${OLLAMA_API_URL:http://localhost:11434/api/generate}
+  model: ${OLLAMA_MODEL:gemma2:2b}
