@@ -1,0 +1,54 @@
+package com.scholarmba.ai.robot.service;
+
+import com.scholarmba.ai.robot.RobotTestFixtures;
+import com.scholarmba.ai.robot.model.GeneratedRobotScenario;
+import com.scholarmba.ai.robot.model.RobotPlan;
+import com.scholarmba.ai.robot.model.RobotStep;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class RobotFileGeneratorTest {
+
+    private final RobotFileGenerator generator = new RobotFileGenerator(RobotTestFixtures.validator());
+
+    @Test
+    void generatesDeterministicRobotSourceAndFileName() {
+        RobotPlan plan = new RobotPlan("1.0", "Afficher la page des eleves", List.of(
+                new RobotStep("Aller a la page EduPilot", List.of("/eleves")),
+                new RobotStep("Verifier le shell EduPilot", List.of()),
+                new RobotStep("Verifier le titre de page", List.of("Suivi individuel premium"))
+        ));
+
+        GeneratedRobotScenario first = generator.generate(plan);
+        GeneratedRobotScenario second = generator.generate(plan);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(first.fileName()).isEqualTo("afficher-la-page-des-eleves.robot");
+        assertThat(first.robotSource()).isEqualTo("""
+                *** Settings ***
+                Resource    ../resources/common.robot
+                Test Setup    Ouvrir le navigateur
+                Test Teardown    Fermer le navigateur avec diagnostic
+
+                *** Test Cases ***
+                Afficher la page des eleves
+                    Aller a la page EduPilot    /eleves
+                    Verifier le shell EduPilot
+                    Verifier le titre de page    Suivi individuel premium
+                """);
+        assertThat(first.robotSource()).doesNotContain("\r");
+        assertThat(first.robotSource()).endsWith("\n");
+    }
+
+    @Test
+    void normalizesAccentsInFileName() {
+        RobotPlan plan = new RobotPlan("1.0", "Vérifier l'élève", List.of(
+                new RobotStep("Verifier le shell EduPilot", List.of())
+        ));
+
+        assertThat(generator.generate(plan).fileName()).isEqualTo("verifier-l-eleve.robot");
+    }
+}

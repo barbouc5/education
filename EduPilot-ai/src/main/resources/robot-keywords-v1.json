@@ -1,0 +1,42 @@
+{
+  "version": "1.0",
+  "keywords": [
+    {
+      "name": "Aller a la page EduPilot",
+      "arguments": [
+        {
+          "name": "path",
+          "type": "ROUTE",
+          "maxLength": 32,
+          "allowedValues": [
+            "/dashboard",
+            "/eleves",
+            "/classes",
+            "/enseignants",
+            "/cours",
+            "/notes",
+            "/absences",
+            "/bulletins",
+            "/ia",
+            "/administration"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verifier le shell EduPilot",
+      "arguments": []
+    },
+    {
+      "name": "Verifier le titre de page",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "TEXT",
+          "maxLength": 120,
+          "allowedValues": []
+        }
+      ]
+    }
+  ]
+}

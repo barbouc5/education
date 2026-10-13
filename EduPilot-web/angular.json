@@ -31,7 +31,8 @@
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "options": {
-            "buildTarget": "scholar-ia-web:build"
+            "buildTarget": "scholar-ia-web:build",
+            "proxyConfig": "proxy.local.json"
           }
         }
       }
