@@ -1,36 +1,50 @@
+/* ==========================================================================
+   Edu-Minimalisme Chaleureux Design System - Variables CSS
+   ========================================================================== */
+
 :root {
-  /* color-scheme: dark; */ /* Removed dark color scheme */
-  --bg: #f5f7fb; /* Very light gray background */
-  --surface: #ffffff; /* White cards/surfaces */
-  --surface-strong: #f0f2f5; /* Slightly darker white for subtle variations */
-  --line: #e0e0e0; /* Light gray for borders */
-  --text: #333333; /* Dark gray for text */
-  --muted: #6b7280; /* Lighter gray for muted text */
-  --soft: #4b5563; /* Slightly darker gray for soft text */
-  --accent: #2563eb; /* Blue accent color */
-  --accent-2: #3b82f6; /* Complementary blue */
-  --success: #10b981; /* Green for success */
-  --warning: #f59e0b; /* Amber for warning */
-  --danger: #ef4444; /* Red for danger */
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04); /* Discrete shadow */
-  --radius: 12px; /* Rounded corners */
+  /* 1. Philosophie Générale: Lumineux, doux, aéré */
+
+  /* 2. Palette de couleurs */
+  --color-bg-app: #F8F9FA; /* Fond global de l'application : Gris très perle/Off-white */
+  --color-surface: #FFFFFF; /* Fonds des cartes, tableaux et panneaux : Blanc pur */
+  --color-sidebar: #F1F5F9; /* Barre latérale (Sidebar) : Gris ardoise ultra-clair */
+  --color-border-separator: #E2E8F0; /* Bordures et séparateurs : Gris clair doux */
+  --color-text-primary: #1E293B; /* Texte principal : Ardoise foncé */
+  --color-text-secondary: #64748B; /* Texte secondaire/muet : Ardoise moyen */
+  --color-accent-indigo: #6366F1; /* Couleur d'accentuation : Indigo chaleureux */
+
+  /* 3. Sémantique et Statuts (Couleurs pastel) */
+  --color-status-success-bg: #D1FAE5; /* Succès : Fond */
+  --color-status-success-text: #059669; /* Succès : Texte */
+  --color-status-warning-bg: #FEF3C7; /* Attention/Avertissement : Fond */
+  --color-status-warning-text: #D97706; /* Attention/Avertissement : Texte */
+  --color-status-danger-bg: #FEE2E2; /* Danger/Alerte critique : Fond */
+  --color-status-danger-text: #DC2626; /* Danger/Alerte critique : Texte */
+
+  /* 4. Formes et Effets */
+  --border-radius-lg: 16px; /* Grands arrondis organiques */
+  --box-shadow-soft: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03); /* Ombres diffuses et très douces */
 }
+
+/* ==========================================================================
+   Réinitialisation et Styles de Base
+   ========================================================================== */
 
 * {
   box-sizing: border-box;
 }
 
 html {
-  background: var(--bg);
+  background: var(--color-bg-app);
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  color: var(--text);
+  color: var(--color-text-primary);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: var(--bg); /* Solid very light gray background */
-  /* Removed radial and linear gradients */
+  background: var(--color-bg-app);
 }
 
 button,
@@ -44,6 +58,10 @@ button {
   cursor: pointer;
 }
 
+/* ==========================================================================
+   Layout Général
+   ========================================================================== */
+
 .app-shell {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -55,9 +73,8 @@ button {
   top: 0;
   height: 100vh;
   padding: 22px;
-  border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, #12213d 0%, #0f1b33 100%); /* Navy blue gradient */
-  /* backdrop-filter: blur(22px); */ /* Removed blur */
+  border-right: 1px solid var(--color-border-separator);
+  background: var(--color-sidebar); /* Utilisation de la nouvelle variable */
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -67,7 +84,7 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #ffffff; /* White text for brand on dark sidebar */
+  color: var(--color-text-primary); /* Texte principal pour le brand */
   text-decoration: none;
 }
 
@@ -81,10 +98,10 @@ button {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.2); /* Lighter border for icons */
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.1); /* Subtle background for icons */
-  color: white;
+  border: 1px solid var(--color-border-separator);
+  border-radius: var(--border-radius-lg); /* Grands arrondis */
+  background: var(--color-surface); /* Fond blanc pour les icônes */
+  color: var(--color-text-primary);
   font-weight: 800;
 }
 
@@ -106,7 +123,7 @@ button {
 .metric-card small,
 .identity small,
 .mini-metrics small {
-  color: var(--muted);
+  color: var(--color-text-secondary); /* Texte secondaire/muet */
 }
 
 .nav {
@@ -120,17 +137,17 @@ button {
   gap: 12px;
   min-height: 44px;
   padding: 7px 10px;
-  border-radius: var(--radius);
+  border-radius: var(--border-radius-lg); /* Grands arrondis */
   text-decoration: none;
   transition: background 180ms ease, color 180ms ease, transform 180ms ease;
-  color: #ffffff; /* White text for nav links on dark sidebar */
+  color: var(--color-text-primary);
 }
 
 .nav a:hover,
 .nav a.active {
-  color: var(--accent); /* Accent color on hover/active */
-  background: rgba(255, 255, 255, 0.15); /* Lighter background on hover/active */
-  transform: translateX(2px);
+  color: var(--color-accent-indigo); /* Accentuation indigo */
+  background: var(--color-surface); /* Fond blanc survol/actif */
+  transform: translateY(-1px); /* Effet subtil */
 }
 
 .nav-icon {
@@ -143,6 +160,10 @@ button {
   min-width: 0;
   padding: 18px;
 }
+
+/* ==========================================================================
+   Composants Génériques
+   ========================================================================== */
 
 .topbar,
 .page-header {
@@ -158,9 +179,9 @@ button {
   top: 18px;
   z-index: 5;
   padding: 16px 18px;
-  background: var(--surface); /* White background for topbar */
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  background: var(--color-surface);
+  border-radius: var(--border-radius-lg);
+  box-shadow: var(--box-shadow-soft);
 }
 
 .topbar h1,
@@ -196,7 +217,7 @@ button {
 
 .eyebrow,
 .card-kicker {
-  color: var(--accent);
+  color: var(--color-accent-indigo);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -209,11 +230,10 @@ button {
 .feature-card,
 .course-card,
 .bulletin-preview {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface); /* White cards */
-  box-shadow: var(--shadow); /* Discrete shadow */
-  /* backdrop-filter: blur(20px); */ /* Removed blur */
+  border: 1px solid var(--color-border-separator);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--box-shadow-soft);
 }
 
 .ai-status {
@@ -222,9 +242,9 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--surface-strong); /* Slightly darker white for status */
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
+  background: var(--color-sidebar); /* Utilisation de la couleur de la sidebar pour un contraste doux */
+  border-radius: var(--border-radius-lg);
+  border: 1px solid var(--color-border-separator);
 }
 
 .ai-status strong,
@@ -236,8 +256,8 @@ button {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.12); /* Adjusted shadow for success color */
+  background: var(--color-status-success-text); /* Couleur du texte succès pour le pulse */
+  box-shadow: 0 0 0 8px rgba(5, 150, 105, 0.12); /* Ombre basée sur la couleur succès */
   animation: pulse 1.6s infinite;
 }
 
@@ -245,35 +265,34 @@ button {
 .ghost-button,
 .icon-button {
   min-height: 40px;
-  border: 1px solid transparent; /* Transparent border for primary button */
-  border-radius: var(--radius);
-  color: #ffffff; /* White text for primary button */
-  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius-lg);
+  color: var(--color-surface); /* Texte blanc sur bouton primaire */
+  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
 }
 
 .primary-button {
   padding: 0 16px;
-  background: var(--accent); /* Blue background for primary button */
-  color: #ffffff; /* White text */
-  font-weight: 600; /* Slightly less bold */
-  box-shadow: var(--shadow); /* Discrete shadow */
-  /* Removed linear gradient */
+  background: var(--color-accent-indigo);
+  color: var(--color-surface);
+  font-weight: 600;
+  box-shadow: var(--box-shadow-soft);
 }
 
 .ghost-button {
   padding: 0 14px;
-  background: transparent; /* Transparent background for ghost button */
-  border-color: var(--line); /* Light gray border */
-  color: var(--text); /* Dark text */
+  background: transparent;
+  border-color: var(--color-border-separator);
+  color: var(--color-text-primary);
 }
 
 .primary-button:hover,
 .ghost-button:hover,
 .icon-button:hover,
 .selectable:hover {
-  transform: translateY(-1px);
-  border-color: var(--accent); /* Accent color on hover */
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); /* Slightly more pronounced shadow on hover */
+  transform: translateY(-2px); /* Effet de survol plus prononcé */
+  border-color: var(--color-accent-indigo);
+  box-shadow: 0 6px 10px -2px rgba(0, 0, 0, 0.08); /* Ombre plus visible au survol */
 }
 
 .topbar-actions,
@@ -344,7 +363,7 @@ button {
 }
 
 .section-heading span {
-  color: var(--accent);
+  color: var(--color-accent-indigo);
   font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
@@ -363,9 +382,8 @@ button {
   position: relative;
   min-height: 28px;
   height: calc(var(--value) * 1%);
-  border-radius: var(--radius);
-  background: var(--accent); /* Blue for bar chart */
-  /* Removed linear gradient */
+  border-radius: var(--border-radius-lg);
+  background: var(--color-accent-indigo);
 }
 
 .bar-chart i {
@@ -373,7 +391,7 @@ button {
   bottom: -28px;
   left: 50%;
   transform: translateX(-50%);
-  color: var(--muted);
+  color: var(--color-text-secondary);
   font-style: normal;
   font-size: 12px;
 }
@@ -388,15 +406,15 @@ button {
 .line-chart span {
   flex: 1;
   height: calc(var(--value) * 1%);
-  border-radius: var(--radius);
-  background: var(--accent-2); /* Complementary blue for line chart */
+  border-radius: var(--border-radius-lg);
+  background: var(--color-accent-indigo); /* Utilisation de la couleur d'accentuation */
 }
 
 .insight {
   padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-strong); /* Slightly darker white for insight */
+  border: 1px solid var(--color-border-separator);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-surface);
 }
 
 .insight + .insight {
@@ -405,15 +423,19 @@ button {
 
 .insight p {
   margin: 6px 0 0;
-  color: var(--muted);
+  color: var(--color-text-secondary);
 }
 
 .insight.warning {
-  border-color: var(--warning);
+  border-color: var(--color-status-warning-text);
+  background: var(--color-status-warning-bg);
+  color: var(--color-status-warning-text);
 }
 
 .insight.critical {
-  border-color: var(--danger);
+  border-color: var(--color-status-danger-text);
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger-text);
 }
 
 .performance-card {
@@ -428,9 +450,8 @@ button {
   width: 118px;
   height: 118px;
   border-radius: 50%;
-  border: 1px solid var(--line); /* Light border */
-  background: var(--surface-strong); /* Slightly darker white background */
-  /* Removed conic gradient */
+  border: 1px solid var(--color-border-separator);
+  background: var(--color-surface);
   display: grid;
   place-items: center;
   text-align: center;
@@ -443,13 +464,13 @@ button {
 
 .radial strong {
   font-size: 28px;
-  color: var(--accent); /* Accent color for strong text */
+  color: var(--color-accent-indigo);
 }
 
 .radial span {
   transform: translateY(28px);
   max-width: 84px;
-  color: var(--muted); /* Muted color for span text */
+  color: var(--color-text-secondary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -465,11 +486,11 @@ input,
 select,
 textarea {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--color-border-separator);
+  border-radius: var(--border-radius-lg);
   outline: none;
-  color: var(--text);
-  background: var(--surface); /* White background for inputs */
+  color: var(--color-text-primary);
+  background: var(--color-surface);
   padding: 12px 13px;
 }
 
@@ -480,7 +501,7 @@ textarea {
 label {
   display: grid;
   gap: 8px;
-  color: var(--soft);
+  color: var(--color-text-secondary);
   font-size: 13px;
 }
 
@@ -503,22 +524,31 @@ label {
   align-items: center;
   padding: 14px 16px;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--soft);
+  border-bottom: 1px solid var(--color-border-separator);
+  color: var(--color-text-primary);
   background: transparent;
   text-align: left;
 }
 
 .table-row.head {
-  color: var(--muted);
-  background: var(--surface-strong); /* Slightly darker white for table header */
+  color: var(--color-text-secondary);
+  background: var(--color-sidebar); /* Utilisation de la couleur de la sidebar pour l'entête */
   font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
 }
 
+.table-row.selectable {
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.table-row.selectable:hover {
+  background: rgba(99, 102, 241, 0.05); /* Léger fond indigo au survol */
+  transform: translateY(-1px);
+}
+
 .table-row.active {
-  background: rgba(37, 99, 235, 0.1); /* Light blue background for active row */
+  background: rgba(99, 102, 241, 0.1); /* Fond indigo pour la ligne active */
 }
 
 .identity {
@@ -562,9 +592,9 @@ label {
 .detail-grid span,
 .mini-metrics span {
   padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-strong); /* Slightly darker white for detail/mini-metric spans */
+  border: 1px solid var(--color-border-separator);
+  border-radius: var(--border-radius-lg);
+  background: var(--color-sidebar); /* Utilisation de la couleur de la sidebar pour les détails */
 }
 
 .detail-grid b,
@@ -576,8 +606,8 @@ label {
 
 .timeline {
   padding: 14px;
-  border-radius: var(--radius);
-  background: var(--surface-strong); /* Slightly darker white for timeline */
+  border-radius: var(--border-radius-lg);
+  background: var(--color-sidebar); /* Utilisation de la couleur de la sidebar pour la timeline */
 }
 
 .feature-card,
@@ -592,7 +622,7 @@ label {
 .progress {
   height: 8px;
   border-radius: 999px;
-  background: var(--line); /* Light gray for progress track */
+  background: var(--color-border-separator);
   overflow: hidden;
 }
 
@@ -600,8 +630,7 @@ label {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent); /* Blue for progress fill */
-  /* Removed linear gradient */
+  background: var(--color-accent-indigo);
 }
 
 .status {
@@ -611,17 +640,25 @@ label {
   min-height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  color: var(--warning);
-  background: rgba(245, 158, 11, 0.12); /* Adjusted background for warning status */
+}
+
+.status.warning {
+  color: var(--color-status-warning-text);
+  background: var(--color-status-warning-bg);
 }
 
 .status.ok {
-  color: var(--success);
-  background: rgba(16, 185, 129, 0.12); /* Adjusted background for success status */
+  color: var(--color-status-success-text);
+  background: var(--color-status-success-bg);
+}
+
+.status.critical {
+  color: var(--color-status-danger-text);
+  background: var(--color-status-danger-bg);
 }
 
 .warn {
-  color: var(--danger);
+  color: var(--color-status-danger-text); /* Utilisation de la couleur danger pour les avertissements */
 }
 
 .bulletin-head,
@@ -634,14 +671,14 @@ label {
 blockquote {
   margin: 0;
   padding: 14px;
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  color: var(--soft);
-  background: var(--surface-strong); /* Slightly darker white for blockquote */
+  border-left: 3px solid var(--color-accent-indigo);
+  border-radius: var(--border-radius-lg);
+  color: var(--color-text-primary);
+  background: var(--color-sidebar);
 }
 
 .result-panel p {
-  color: var(--soft);
+  color: var(--color-text-primary);
   line-height: 1.7;
 }
 
