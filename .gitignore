@@ -55,3 +55,6 @@ docker-compose.override.yml
 docker-compose.*.override.yml
 docker-data/
 postgres-data/
+
+# Local Kubernetes secrets (example remains versionable)
+/config-k8s.secret.yaml

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edupilot-config
+  namespace: edupilot
+data:
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/scholar_ai?currentSchema=scholar_ai"
+  OLLAMA_API_URL: "http://host.docker.internal:11434/api/generate"
+  OLLAMA_MODEL: "gemma2:2b"
