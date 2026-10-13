@@ -1,0 +1,209 @@
+{
+  "version": "1.0",
+  "domain": "EDU_PILOTE",
+  "entities": [
+    {
+      "name": "ETABLISSEMENT",
+      "description": "Établissement scolaire",
+      "table": "etablissement",
+      "synonyms": [
+        "école",
+        "établissement",
+        "centre scolaire"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "adresse", "column": "adresse", "type": "string" },
+        { "name": "telephone", "column": "telephone", "type": "string" },
+        { "name": "email", "column": "email", "type": "string" }
+      ]
+    },
+    {
+      "name": "ANNEE_SCOLAIRE",
+      "description": "Année scolaire",
+      "table": "annee_scolaire",
+      "synonyms": [
+        "année",
+        "année scolaire",
+        "session"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "code", "column": "code", "type": "string" },
+        { "name": "libelle", "column": "libelle", "type": "string" },
+        { "name": "dateDebut", "column": "date_debut", "type": "date" },
+        { "name": "dateFin", "column": "date_fin", "type": "date" },
+        { "name": "actif", "column": "actif", "type": "boolean" }
+      ]
+    },
+    {
+      "name": "FILIERE",
+      "description": "Filière d'enseignement",
+      "table": "filiere",
+      "synonyms": [
+        "filière",
+        "orientation",
+        "section"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "description", "column": "description", "type": "string" }
+      ]
+    },
+    {
+      "name": "DEGRE",
+      "description": "Degré scolaire",
+      "table": "degre",
+      "synonyms": [
+        "degré",
+        "niveau",
+        "année"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "niveau", "column": "niveau", "type": "integer" }
+      ]
+    },
+    {
+      "name": "CLASSE",
+      "description": "Classe scolaire",
+      "table": "classe",
+      "synonyms": [
+        "classe",
+        "groupe",
+        "section"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "code", "column": "code", "type": "string" },
+        { "name": "libelle", "column": "libelle", "type": "string" }
+      ]
+    },
+    {
+      "name": "ELEVE",
+      "description": "Élève",
+      "table": "eleve",
+      "synonyms": [
+        "élève",
+        "apprenant",
+        "étudiant"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "numeroEleve", "column": "numero_eleve", "type": "string" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "prenom", "column": "prenom", "type": "string" },
+        { "name": "sexe", "column": "sexe", "type": "string" },
+        { "name": "dateNaissance", "column": "date_naissance", "type": "date" },
+        { "name": "email", "column": "email", "type": "string" },
+        { "name": "telephone", "column": "telephone", "type": "string" },
+        { "name": "actif", "column": "actif", "type": "boolean" }
+      ]
+    },
+    {
+      "name": "ENSEIGNANT",
+      "description": "Enseignant",
+      "table": "enseignant",
+      "synonyms": [
+        "enseignant",
+        "professeur",
+        "maître"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "matricule", "column": "matricule", "type": "string" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "prenom", "column": "prenom", "type": "string" },
+        { "name": "email", "column": "email", "type": "string" }
+      ]
+    },
+    {
+      "name": "COURS",
+      "description": "Cours enseigné",
+      "table": "cours",
+      "synonyms": [
+        "cours",
+        "matière",
+        "discipline"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "code", "column": "code", "type": "string" },
+        { "name": "nom", "column": "nom", "type": "string" },
+        { "name": "coefficient", "column": "coefficient", "type": "integer" }
+      ]
+    },
+    {
+      "name": "SCOLARITE",
+      "description": "Inscription d'un élève dans une classe",
+      "table": "scolarite",
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "dateInscription", "column": "date_inscription", "type": "date" }
+      ]
+    },
+    {
+      "name": "PERIODE",
+      "description": "Période scolaire",
+      "table": "periode",
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "code", "column": "code", "type": "string" },
+        { "name": "libelle", "column": "libelle", "type": "string" },
+        { "name": "dateDebut", "column": "date_debut", "type": "date" },
+        { "name": "dateFin", "column": "date_fin", "type": "date" }
+      ]
+    },
+    {
+      "name": "NOTE",
+      "description": "Note obtenue par un élève",
+      "table": "note",
+      "synonyms": [
+        "note",
+        "résultat",
+        "évaluation",
+        "moyenne"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "valeur", "column": "valeur", "type": "decimal" },
+        { "name": "dateNote", "column": "date_note", "type": "date" },
+        { "name": "commentaire", "column": "commentaire", "type": "string" }
+      ]
+    },
+    {
+      "name": "ABSENCE",
+      "description": "Absence d'un élève",
+      "table": "absence",
+      "synonyms": [
+        "absence",
+        "retard",
+        "absentéisme"
+      ],
+      "attributes": [
+        { "name": "id", "column": "id", "type": "long" },
+        { "name": "dateAbsence", "column": "date_absence", "type": "date" },
+        { "name": "motif", "column": "motif", "type": "string" },
+        { "name": "justifiee", "column": "justifiee", "type": "boolean" }
+      ]
+    }
+  ],
+  "relations": [
+    { "from": "CLASSE", "to": "FILIERE", "type": "many-to-one" },
+    { "from": "CLASSE", "to": "DEGRE", "type": "many-to-one" },
+    { "from": "CLASSE", "to": "ETABLISSEMENT", "type": "many-to-one" },
+    { "from": "CLASSE", "to": "ANNEE_SCOLAIRE", "type": "many-to-one" },
+    { "from": "SCOLARITE", "to": "ELEVE", "type": "many-to-one" },
+    { "from": "SCOLARITE", "to": "CLASSE", "type": "many-to-one" },
+    { "from": "SCOLARITE", "to": "ANNEE_SCOLAIRE", "type": "many-to-one" },
+    { "from": "COURS", "to": "ENSEIGNANT", "type": "many-to-one" },
+    { "from": "COURS", "to": "CLASSE", "type": "many-to-one" },
+    { "from": "NOTE", "to": "SCOLARITE", "type": "many-to-one" },
+    { "from": "NOTE", "to": "COURS", "type": "many-to-one" },
+    { "from": "NOTE", "to": "PERIODE", "type": "many-to-one" },
+    { "from": "ABSENCE", "to": "SCOLARITE", "type": "many-to-one" }
+  ]
+}
