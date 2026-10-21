@@ -1,6 +1,6 @@
 FROM marketsquare/robotframework-browser:18.9.1
 
-WORKDIR /tests
-COPY tests/ /tests/specs/
-COPY resources/ /tests/resources/
-COPY config/ /tests/config/
+COPY --chmod=0555 tools/verify_robot_resources.py /opt/edupilot/verify_robot_resources.py
+
+USER 1000:1000
+WORKDIR /tests/specs

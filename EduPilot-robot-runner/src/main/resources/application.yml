@@ -1,0 +1,26 @@
+server:
+  address: ${ROBOT_RUNNER_BIND_ADDRESS:127.0.0.1}
+  port: ${ROBOT_RUNNER_PORT:8090}
+
+robot-runner:
+  image: ${ROBOT_RUNNER_IMAGE:edupilot-robot-runner:18.9.1}
+  e2e-directory: ${ROBOT_E2E_DIRECTORY:../EduPilot-web/e2e}
+  results-directory: ${ROBOT_RESULTS_DIRECTORY:./robot-results}
+  suites-volume: ${ROBOT_SUITES_VOLUME:}
+  resources-volume: ${ROBOT_RESOURCES_VOLUME:}
+  results-volume: ${ROBOT_RESULTS_VOLUME:}
+  docker-network: ${ROBOT_DOCKER_NETWORK:bridge}
+  base-url: ${ROBOT_BASE_URL:http://host.docker.internal:4200}
+  browser: ${ROBOT_BROWSER:chromium}
+  headless: ${ROBOT_HEADLESS:true}
+  timeout: ${ROBOT_TIMEOUT:5m}
+  max-concurrent-executions: ${ROBOT_MAX_CONCURRENT_EXECUTIONS:2}
+  max-log-bytes: ${ROBOT_MAX_LOG_BYTES:262144}
+  auth-token: ${ROBOT_RUNNER_TOKEN}
+  runner-id: ${ROBOT_RUNNER_ID:edupilot-runner-local}
+  verifier-version: ${ROBOT_VERIFIER_VERSION:1}
+  image-digest: ${ROBOT_RUNNER_IMAGE_DIGEST:unconfigured}
+  signing-key-id: ${ROBOT_RUNNER_SIGNING_KEY_ID:default}
+  signing-private-key: ${ROBOT_RUNNER_SIGNING_PRIVATE_KEY:}
+  signing-private-key-file: ${ROBOT_RUNNER_SIGNING_PRIVATE_KEY_FILE:}
+  certification-ttl: ${ROBOT_CERTIFICATION_TTL:15m}

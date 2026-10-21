@@ -23,14 +23,14 @@ class RobotPlanValidatorTest {
                 new RobotStep("Verifier le titre de page", List.of("Suivi individuel premium"))
         ));
 
-        assertThatCode(() -> validator.validate(plan)).doesNotThrowAnyException();
+        assertThatCode(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot())).doesNotThrowAnyException();
     }
 
     @Test
     void rejectsUnknownKeyword() {
         RobotPlan plan = planWith(new RobotStep("Evaluate", List.of("danger")));
 
-        assertThatThrownBy(() -> validator.validate(plan))
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("non autorise");
     }
@@ -39,7 +39,7 @@ class RobotPlanValidatorTest {
     void rejectsWrongArgumentCount() {
         RobotPlan plan = planWith(new RobotStep("Verifier le shell EduPilot", List.of("extra")));
 
-        assertThatThrownBy(() -> validator.validate(plan))
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("Nombre d'arguments");
     }
@@ -48,7 +48,7 @@ class RobotPlanValidatorTest {
     void rejectsRouteNotDeclaredByAngular() {
         RobotPlan plan = planWith(new RobotStep("Aller a la page EduPilot", List.of("/scenarios")));
 
-        assertThatThrownBy(() -> validator.validate(plan))
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("Route EduPilot non autorisee");
     }
@@ -57,16 +57,32 @@ class RobotPlanValidatorTest {
     void rejectsRobotVariables() {
         RobotPlan plan = planWith(new RobotStep("Verifier le titre de page", List.of("${EMPTY}")));
 
-        assertThatThrownBy(() -> validator.validate(plan))
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("variable Robot");
+    }
+
+    @Test
+    void rejectsDangerousScenarioNames() {
+        for (String name : List.of(
+                "Scenario\n    Log To Console    injecte",
+                "Scenario\rVerifier le shell EduPilot",
+                "Scenario ${EMPTY}"
+        )) {
+            RobotPlan plan = new RobotPlan("1.0", name, List.of(
+                    new RobotStep("Verifier le shell EduPilot", List.of())
+            ));
+
+            assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
+                    .isInstanceOf(InvalidRobotPlanException.class);
+        }
     }
 
     @Test
     void rejectsNewlinesTabsAndControlCharacters() {
         for (String value : List.of("Titre\nsuivant", "Titre\tsuivant", "Titre\u0000suivant")) {
             RobotPlan plan = planWith(new RobotStep("Verifier le titre de page", List.of(value)));
-            assertThatThrownBy(() -> validator.validate(plan))
+            assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                     .isInstanceOf(InvalidRobotPlanException.class)
                     .hasMessageContaining("controle");
         }
@@ -81,10 +97,10 @@ class RobotPlanValidatorTest {
                 "Verifier le titre de page", List.of("a".repeat(121))
         ));
 
-        assertThatThrownBy(() -> validator.validate(longNamePlan))
+        assertThatThrownBy(() -> validator.validate(longNamePlan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("longueur maximale");
-        assertThatThrownBy(() -> validator.validate(longArgumentPlan))
+        assertThatThrownBy(() -> validator.validate(longArgumentPlan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("longueur maximale");
     }
@@ -93,9 +109,39 @@ class RobotPlanValidatorTest {
     void rejectsRobotCellSeparators() {
         RobotPlan plan = planWith(new RobotStep("Verifier le titre de page", List.of("Titre  injecte")));
 
-        assertThatThrownBy(() -> validator.validate(plan))
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class)
                 .hasMessageContaining("separateur");
+    }
+
+    @Test
+    void acceptsAccentedUnicodeAndCommonPunctuation() {
+        RobotPlan plan = planWith(new RobotStep(
+                "Verifier le titre de page", List.of("Élèves : suivi premium, période 1 !")
+        ));
+
+        assertThatCode(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsAValidButDeliberatelyIncorrectExpectedTitleForRunnerFailureTests() {
+        RobotPlan plan = new RobotPlan("1.0", "Echec attendu", List.of(
+                new RobotStep("Aller a la page EduPilot", List.of("/cours")),
+                new RobotStep("Verifier le titre de page", List.of("Titre volontairement incorrect"))
+        ));
+
+        assertThatCode(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsDoubleQuotesInsteadOfSilentlyChangingExpectedText() {
+        RobotPlan plan = planWith(new RobotStep(
+                "Verifier le titre de page", List.of("\"Eleves Scholar MBA\"")
+        ));
+
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
+                .isInstanceOf(InvalidRobotPlanException.class)
+                .hasMessageContaining("caracteres non autorises");
     }
 
     private RobotPlan planWith(RobotStep step) {

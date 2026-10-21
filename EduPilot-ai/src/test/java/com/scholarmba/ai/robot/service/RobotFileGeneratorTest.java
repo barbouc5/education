@@ -22,8 +22,8 @@ class RobotFileGeneratorTest {
                 new RobotStep("Verifier le titre de page", List.of("Suivi individuel premium"))
         ));
 
-        GeneratedRobotScenario first = generator.generate(plan);
-        GeneratedRobotScenario second = generator.generate(plan);
+        GeneratedRobotScenario first = generator.generate(plan, RobotTestFixtures.catalogSnapshot());
+        GeneratedRobotScenario second = generator.generate(plan, RobotTestFixtures.catalogSnapshot());
 
         assertThat(second).isEqualTo(first);
         assertThat(first.fileName()).isEqualTo("afficher-la-page-des-eleves.robot");
@@ -49,6 +49,7 @@ class RobotFileGeneratorTest {
                 new RobotStep("Verifier le shell EduPilot", List.of())
         ));
 
-        assertThat(generator.generate(plan).fileName()).isEqualTo("verifier-l-eleve.robot");
+        assertThat(generator.generate(plan, RobotTestFixtures.catalogSnapshot()).fileName())
+                .isEqualTo("verifier-l-eleve.robot");
     }
 }

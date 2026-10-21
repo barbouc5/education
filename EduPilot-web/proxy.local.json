@@ -1,9 +1,4 @@
 {
-  "/api/robot-scenarios": {
-    "target": "http://localhost:8082",
-    "secure": false,
-    "changeOrigin": true
-  },
   "/api/commentaires": {
     "target": "http://localhost:8082",
     "secure": false,

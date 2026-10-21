@@ -10,7 +10,6 @@ import { AbsencesComponent } from './absences/absences.component';
 import { BulletinsComponent } from './bulletins/bulletins.component';
 import { IaComponent } from './ia/ia.component';
 import { AdministrationComponent } from './administration/administration.component';
-import { ScenariosComponent } from './scenarios/scenarios.component';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
@@ -23,7 +22,6 @@ export const routes: Routes = [
   { path: 'absences', component: AbsencesComponent, title: 'Absences | Scholar MBA' },
   { path: 'bulletins', component: BulletinsComponent, title: 'Bulletins | Scholar MBA' },
   { path: 'ia', component: IaComponent, title: 'IA | Scholar MBA' },
-  { path: 'scenarios', component: ScenariosComponent, title: 'Scenarios Robot | Scholar MBA' },
   { path: 'administration', component: AdministrationComponent, title: 'Administration | Scholar MBA' },
   { path: '**', redirectTo: 'dashboard' }
 ];

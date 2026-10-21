@@ -1,0 +1,162 @@
+# Isolated integration stack for EduPilot phases 5.2 to 5.5.2.
+# Start it only with: docker compose -p edupilot-it --env-file integration/.env.integration -f docker-compose.integration.yml up --build
+# No volume or network below is shared with docker-compose.yml.
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: edupilot_it
+      POSTGRES_USER: edupilot_it
+      POSTGRES_PASSWORD: ${IT_POSTGRES_PASSWORD:?set IT_POSTGRES_PASSWORD in integration/.env.integration}
+      POSTGRES_INITDB_ARGS: "-E UTF8 --locale=en_US.UTF-8"
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - it_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edupilot_it -d edupilot_it"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [it_network]
+
+  api:
+    build:
+      context: ./EduPilot-backend
+      dockerfile: Dockerfile
+    image: edu-pilot-backend:it
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/edupilot_it
+      SPRING_DATASOURCE_USERNAME: edupilot_it
+      SPRING_DATASOURCE_PASSWORD: ${IT_POSTGRES_PASSWORD:?set IT_POSTGRES_PASSWORD in integration/.env.integration}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [it_network]
+
+  web:
+    build:
+      context: ./EduPilot-web
+      dockerfile: Dockerfile
+    image: edu-pilot-web:it
+    ports:
+      - "127.0.0.1:14200:80"
+    depends_on: [api]
+    networks: [it_network]
+
+  robot-runner:
+    build:
+      context: ./EduPilot-robot-runner
+      dockerfile: Dockerfile
+    image: edu-pilot-robot-runner-service:it
+    ports:
+      - "127.0.0.1:18090:8090"
+    environment:
+      ROBOT_RUNNER_BIND_ADDRESS: 0.0.0.0
+      ROBOT_RUNNER_PORT: 8090
+      ROBOT_RUNNER_TOKEN: ${IT_ROBOT_RUNNER_TOKEN:?set IT_ROBOT_RUNNER_TOKEN in integration/.env.integration}
+      ROBOT_RUNNER_IMAGE: edupilot-robot-framework@sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_RUNNER_ID: edupilot-it-runner
+      ROBOT_VERIFIER_VERSION: "1"
+      ROBOT_RUNNER_IMAGE_DIGEST: sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_RUNNER_SIGNING_KEY_ID: edupilot-it-ed25519-v1
+      ROBOT_RUNNER_SIGNING_PRIVATE_KEY_FILE: /run/secrets/runner-ed25519-private.der
+      ROBOT_CERTIFICATION_TTL: 15m
+      ROBOT_E2E_DIRECTORY: /robot/e2e
+      ROBOT_RESULTS_DIRECTORY: /robot/results
+      ROBOT_BASE_URL: http://web
+      ROBOT_BROWSER: chromium
+      ROBOT_HEADLESS: "true"
+      ROBOT_TIMEOUT: 5m
+      ROBOT_MAX_CONCURRENT_EXECUTIONS: 2
+      ROBOT_MAX_LOG_BYTES: 262144
+      ROBOT_SUITES_VOLUME: edupilot-it-suites
+      ROBOT_RESOURCES_VOLUME: edupilot-it-resources
+      ROBOT_RESULTS_VOLUME: edupilot-it-results
+      ROBOT_DOCKER_NETWORK: edupilot-it-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./EduPilot-web/e2e/tests:/seed/tests:ro
+      - ./EduPilot-web/e2e/resources:/seed/resources:ro
+      - it_suites:/robot/e2e/tests
+      - it_resources:/robot/e2e/resources
+      - it_results:/robot/results
+    secrets:
+      - source: it_runner_ed25519_private
+        target: runner-ed25519-private.der
+        mode: 0400
+    depends_on: [web]
+    networks: [it_network]
+
+  ai:
+    build:
+      context: ./EduPilot-ai
+      dockerfile: Dockerfile
+    image: edu-pilot-ai:it
+    ports:
+      - "127.0.0.1:18082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/edupilot_it?currentSchema=edupilot_test
+      SPRING_DATASOURCE_USERNAME: edupilot_it
+      SPRING_DATASOURCE_PASSWORD: ${IT_POSTGRES_PASSWORD:?set IT_POSTGRES_PASSWORD in integration/.env.integration}
+      OLLAMA_API_URL: ${IT_OLLAMA_API_URL:-http://host.docker.internal:11434/api/generate}
+      OLLAMA_MODEL: ${IT_OLLAMA_MODEL:-gemma2:2b}
+      # Opt-in only; leave empty during normal operation. The captured body contains the business request.
+      OLLAMA_DIAGNOSTIC_CAPTURE_FILE: ${IT_OLLAMA_DIAGNOSTIC_CAPTURE_FILE:-}
+      # Explicit Compose substitution: a host PowerShell variable has no effect unless it is mapped here.
+      BUSINESS_RAG_ENABLED: ${IT_BUSINESS_RAG_ENABLED:-false}
+      ROBOT_RUNNER_URL: http://robot-runner:8090
+      ROBOT_RUNNER_TOKEN: ${IT_ROBOT_RUNNER_TOKEN:?set IT_ROBOT_RUNNER_TOKEN in integration/.env.integration}
+      ROBOT_RUNNER_CONNECT_TIMEOUT: 3s
+      ROBOT_RUNNER_READ_TIMEOUT: 15s
+      EDUPILOT_ADMIN_TOKEN: ${IT_EDUPILOT_ADMIN_TOKEN:?set IT_EDUPILOT_ADMIN_TOKEN in integration/.env.integration}
+      EDUPILOT_ALLOWED_RUNNER_HOSTS: web
+      ROBOT_TESTS_DIRECTORY: /robot-suites
+      ROBOT_CERTIFICATION_RUNNER_ID: edupilot-it-runner
+      ROBOT_CERTIFICATION_IMAGE_DIGEST: sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_CERTIFICATION_KEY_ID: edupilot-it-ed25519-v1
+      ROBOT_CERTIFICATION_PUBLIC_KEY_FILE: /run/secrets/runner-ed25519-public.der
+    volumes:
+      - it_suites:/robot-suites
+    secrets:
+      - source: it_runner_ed25519_public
+        target: runner-ed25519-public.der
+        mode: 0444
+    depends_on:
+      postgres:
+        condition: service_healthy
+      robot-runner:
+        condition: service_started
+    networks: [it_network]
+
+  test-web:
+    build:
+      context: ./EduPilot-test-web
+      dockerfile: Dockerfile
+    image: edu-pilot-test-web:it
+    ports:
+      - "127.0.0.1:14300:80"
+    depends_on: [ai]
+    networks: [it_network]
+
+volumes:
+  it_postgres:
+    name: edupilot-it-postgres
+  it_suites:
+    name: edupilot-it-suites
+  it_resources:
+    name: edupilot-it-resources
+  it_results:
+    name: edupilot-it-results
+
+secrets:
+  it_runner_ed25519_private:
+    file: ${IT_RUNNER_ED25519_PRIVATE_DER:?set IT_RUNNER_ED25519_PRIVATE_DER in integration/.env.integration}
+  it_runner_ed25519_public:
+    file: ${IT_RUNNER_ED25519_PUBLIC_DER:?set IT_RUNNER_ED25519_PUBLIC_DER in integration/.env.integration}
+
+networks:
+  it_network:
+    name: edupilot-it-network
+    driver: bridge

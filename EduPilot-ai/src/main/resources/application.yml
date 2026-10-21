@@ -9,10 +9,39 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    create-schemas: true
+    schemas: edupilot_test
+    default-schema: edupilot_test
+    table: flyway_schema_history
+    locations: classpath:db/test-platform
 
 ollama:
   api-url: ${OLLAMA_API_URL:http://localhost:11434/api/generate}
   model: ${OLLAMA_MODEL:gemma2:2b}
+  # Disabled by default. Controlled diagnostic capture of the exact JSON request body.
+  diagnostic-capture-file: ${OLLAMA_DIAGNOSTIC_CAPTURE_FILE:}
+
+edupilot:
+  admin-token: ${EDUPILOT_ADMIN_TOKEN:}
+  business-rag:
+    enabled: ${BUSINESS_RAG_ENABLED:false}
+    max-results: ${BUSINESS_RAG_MAX_RESULTS:6}
+    context-character-budget: ${BUSINESS_RAG_CONTEXT_CHARACTER_BUDGET:1800}
+  allowed-runner-hosts: ${EDUPILOT_ALLOWED_RUNNER_HOSTS:web}
+  robot:
+    runner-url: ${ROBOT_RUNNER_URL:http://127.0.0.1:8090}
+    runner-token: ${ROBOT_RUNNER_TOKEN:}
+    connect-timeout: ${ROBOT_RUNNER_CONNECT_TIMEOUT:3s}
+    read-timeout: ${ROBOT_RUNNER_READ_TIMEOUT:10s}
+    tests-directory: ${ROBOT_TESTS_DIRECTORY:../EduPilot-web/e2e/tests}
+    certification:
+      runner-id: ${ROBOT_CERTIFICATION_RUNNER_ID:}
+      image-digest: ${ROBOT_CERTIFICATION_IMAGE_DIGEST:}
+      key-id: ${ROBOT_CERTIFICATION_KEY_ID:}
+      public-key: ${ROBOT_CERTIFICATION_PUBLIC_KEY:}
+      public-key-file: ${ROBOT_CERTIFICATION_PUBLIC_KEY_FILE:}
 
 springdoc:
   swagger-ui:

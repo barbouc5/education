@@ -1,0 +1,4 @@
+**
+!Dockerfile.robot
+!tools/
+!tools/verify_robot_resources.py

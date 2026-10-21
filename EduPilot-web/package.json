@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "ng serve",
-    "build": "ng build"
+    "build": "ng build",
+    "test:unit": "esbuild src/app/core/services/robot-execution.spec-runner.ts --bundle --platform=node --format=esm --tsconfig=tsconfig.json --outfile=.angular/robot-execution-tests.mjs && node .angular/robot-execution-tests.mjs"
   },
   "dependencies": {
     "@angular/animations": "^18.2.14",

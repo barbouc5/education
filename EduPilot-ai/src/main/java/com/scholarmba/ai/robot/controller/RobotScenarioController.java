@@ -4,6 +4,7 @@ import com.scholarmba.ai.robot.dto.GenerateRobotScenarioRequest;
 import com.scholarmba.ai.robot.dto.GenerateRobotScenarioResponse;
 import com.scholarmba.ai.robot.model.RobotScenarioGenerationResult;
 import com.scholarmba.ai.robot.service.RobotScenarioGenerationService;
+import com.scholarmba.ai.project.service.TestProjectService;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,9 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class RobotScenarioController {
 
     private final RobotScenarioGenerationService generationService;
+    private final TestProjectService projectService;
 
-    public RobotScenarioController(RobotScenarioGenerationService generationService) {
+    public RobotScenarioController(RobotScenarioGenerationService generationService, TestProjectService projectService) {
         this.generationService = generationService;
+        this.projectService = projectService;
     }
 
     @PostMapping(
@@ -26,7 +29,11 @@ public class RobotScenarioController {
             produces = MediaType.APPLICATION_JSON_VALUE
     )
     public GenerateRobotScenarioResponse generate(@RequestBody GenerateRobotScenarioRequest request) {
-        RobotScenarioGenerationResult result = generationService.generate(request.getScenario());
-        return GenerateRobotScenarioResponse.from(result);
+        TestProjectService.ProjectEnvironmentContext context = projectService.resolveContext(
+                request.getProjectId(), request.getEnvironmentId(), true
+        );
+        RobotScenarioGenerationResult result = generationService.generate(request.getScenario(), context.project().id());
+        return GenerateRobotScenarioResponse.from(result, context.project().id(), context.environment().id(),
+                result.configurationVersion());
     }
 }

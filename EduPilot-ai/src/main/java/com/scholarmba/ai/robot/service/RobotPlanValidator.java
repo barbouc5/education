@@ -1,8 +1,8 @@
 package com.scholarmba.ai.robot.service;
 
 import com.scholarmba.ai.robot.catalog.RobotArgumentDefinition;
-import com.scholarmba.ai.robot.catalog.RobotKeywordCatalogService;
 import com.scholarmba.ai.robot.catalog.RobotKeywordDefinition;
+import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogSnapshot;
 import com.scholarmba.ai.robot.exception.InvalidRobotPlanException;
 import com.scholarmba.ai.robot.model.RobotPlan;
 import com.scholarmba.ai.robot.model.RobotStep;
@@ -19,13 +19,7 @@ public class RobotPlanValidator {
     private static final Pattern ROBOT_VARIABLE = Pattern.compile("[$@&%]\\{");
     private static final Pattern SAFE_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
 
-    private final RobotKeywordCatalogService catalogService;
-
-    public RobotPlanValidator(RobotKeywordCatalogService catalogService) {
-        this.catalogService = catalogService;
-    }
-
-    public void validate(RobotPlan plan) {
+    public void validate(RobotPlan plan, ProjectRobotCatalogSnapshot catalog) {
         if (plan == null) {
             throw new InvalidRobotPlanException("Le plan Robot est obligatoire");
         }
@@ -38,15 +32,17 @@ public class RobotPlanValidator {
         }
 
         for (RobotStep step : plan.steps()) {
-            validateStep(step);
+            validateStep(step, catalog);
         }
     }
 
-    private void validateStep(RobotStep step) {
+    private void validateStep(RobotStep step, ProjectRobotCatalogSnapshot catalog) {
         if (step == null || step.keyword() == null) {
             throw new InvalidRobotPlanException("Etape ou mot-cle manquant");
         }
-        RobotKeywordDefinition definition = catalogService.findByName(step.keyword())
+        RobotKeywordDefinition definition = catalog.toLegacyCatalog().keywords().stream()
+                .filter(candidate -> candidate.name().equals(step.keyword()))
+                .findFirst()
                 .orElseThrow(() -> new InvalidRobotPlanException("Mot-cle Robot non autorise : " + step.keyword()));
 
         List<String> arguments = step.arguments();

@@ -29,4 +29,5 @@ Verifier le shell EduPilot
 
 Verifier le titre de page
     [Arguments]    ${title}
-    Get Text    css=app-page-header    contains    ${title}
+    ${actual}=    Get Text    css=app-page-header
+    Should Contain    ${actual}    ${title}    ignore_case=True

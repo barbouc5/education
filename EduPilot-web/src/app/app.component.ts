@@ -39,7 +39,6 @@ export class AppComponent {
     { label: 'Absences', route: '/absences', icon: 'A' },
     { label: 'Bulletins', route: '/bulletins', icon: 'B' },
     { label: 'Intelligence IA', route: '/ia', icon: 'I' },
-    { label: 'Scenarios Robot', route: '/scenarios', icon: 'R' },
     { label: 'Administration', route: '/administration', icon: 'S' }
   ];
 }

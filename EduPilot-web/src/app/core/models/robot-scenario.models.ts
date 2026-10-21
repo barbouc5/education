@@ -18,6 +18,7 @@ export interface GenerateRobotScenarioResponse {
   plan: RobotPlan;
   fileName: string;
   robotSource: string;
+  published: boolean;
 }
 
 export interface RobotScenarioApiError {

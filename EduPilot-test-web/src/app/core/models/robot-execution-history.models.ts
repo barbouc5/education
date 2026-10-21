@@ -1,0 +1,9 @@
+export type PersistedExecutionStatus = 'STARTING'|'QUEUED'|'RUNNING'|'PASSED'|'FAILED'|'ERROR'|'TIMED_OUT'|'UNKNOWN';
+export interface PersistedRobotExecution { id:string; scenarioVersionId:string; projectId:string; environmentId:string; runnerExecutionId:string|null; status:PersistedExecutionStatus; queuedAt:string; startedAt:string|null; finishedAt:string|null; exitCode:number|null; errorMessage:string|null; }
+export interface PersistedExecutionReport { id:string; executionId:string; reportType:string; fileReference:string; sha256:string; byteSize:number; createdAt:string; }
+export interface ExecutionHistoryPage { content:PersistedRobotExecution[]; page:number; size:number; totalElements:number; sort:string; }
+export interface ExecutionHistoryFilters { scenarioId?:string; versionId?:string; environmentId?:string; status?:PersistedExecutionStatus; from?:string; to?:string; page?:number; size?:number; sort?:string; }
+export interface PersistedExecutionReportComparison { id:string; reportType:string; fileReference:string; sha256:string; byteSize:number; availability:string; }
+export interface ExecutionComparisonSnapshot { id:string; scenarioId:string; scenarioVersionId:string; scenarioVersionNumber:number|null; environmentId:string; status:PersistedExecutionStatus; queuedAt:string|null; startedAt:string|null; finishedAt:string|null; durationMillis:number|null; catalogConfigurationVersion:number|null; robotPlanSha256:string|null; robotSourceSha256:string|null; exitCode:number|null; errorMessage:string|null; reports:PersistedExecutionReportComparison[]; }
+export interface ExecutionComparisonDifference { field:string; left:string|null; right:string|null; }
+export interface RobotExecutionComparison { left:ExecutionComparisonSnapshot; right:ExecutionComparisonSnapshot; differences:ExecutionComparisonDifference[]; summary:string; }

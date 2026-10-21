@@ -32,6 +32,30 @@ class RobotPlanParserTest {
     }
 
     @Test
+    void normalizesMultipleSpacesAndTabsOnlyInScenarioName() {
+        RobotPlan plan = parser.parse("""
+                {
+                  "schemaVersion":"1.0",
+                  "name":"  Verifier   le\\ttitre  ",
+                  "steps":[{"keyword":"Verifier le titre de page","arguments":["Titre  attendu\\tbrut"]}]
+                }
+                """);
+
+        assertThat(plan.name()).isEqualTo("Verifier le titre");
+        assertThat(plan.steps().getFirst().arguments()).containsExactly("Titre  attendu\tbrut");
+    }
+
+    @Test
+    void preservesAnAlreadyValidScenarioName() {
+        RobotPlan plan = parser.parse("""
+                {"schemaVersion":"1.0","name":"Verifier le titre des cours",
+                 "steps":[{"keyword":"Verifier le shell EduPilot","arguments":[]}]}
+                """);
+
+        assertThat(plan.name()).isEqualTo("Verifier le titre des cours");
+    }
+
+    @Test
     void rejectsMarkdownAroundJson() {
         assertThatThrownBy(() -> parser.parse("""
                 ```json

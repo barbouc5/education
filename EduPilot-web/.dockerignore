@@ -1,0 +1,5 @@
+node_modules
+dist
+.angular
+e2e/.venv
+e2e/results

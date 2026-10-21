@@ -19,6 +19,7 @@ import java.util.Set;
 public class RobotPlanParser {
 
     private static final int MAX_JSON_LENGTH = 20_000;
+    private static final String HORIZONTAL_CELL_SEPARATOR = "[ \\t]+";
     private static final Set<String> PLAN_FIELDS = Set.of("schemaVersion", "name", "steps");
     private static final Set<String> STEP_FIELDS = Set.of("keyword", "arguments");
 
@@ -53,7 +54,7 @@ public class RobotPlanParser {
             throw new InvalidRobotPlanException("schemaVersion doit etre exactement 1.0");
         }
 
-        String name = requireText(root, "name", "plan");
+        String name = normalizeScenarioName(requireText(root, "name", "plan"));
         JsonNode stepsNode = root.get("steps");
         if (stepsNode == null || !stepsNode.isArray()) {
             throw new InvalidRobotPlanException("steps doit etre un tableau");
@@ -85,6 +86,17 @@ public class RobotPlanParser {
         }
 
         return new RobotPlan(schemaVersion, name, steps);
+    }
+
+    private String normalizeScenarioName(String name) {
+        String normalized = name.replaceAll(HORIZONTAL_CELL_SEPARATOR, " ");
+        if (normalized.startsWith(" ")) {
+            normalized = normalized.substring(1);
+        }
+        if (normalized.endsWith(" ")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
     }
 
     private void requireObject(JsonNode node, String message) {

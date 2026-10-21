@@ -56,5 +56,35 @@ docker-compose.*.override.yml
 docker-data/
 postgres-data/
 
+# Ephemeral integration environment secrets. The checked-in example deliberately
+# contains no credentials or key material.
+/.edupilot-secrets/
+/integration/secrets/
+/integration/.env.integration
+/integration/.state.json
+
 # Local Kubernetes secrets (example remains versionable)
 /config-k8s.secret.yaml
+
+# Maven local dependency caches
+.m2-cache/
+**/.m2-cache/
+.m2/
+**/.m2/
+
+# PostgreSQL backups
+*.dump
+*.backup
+
+# Generated Robot Framework reports
+robot-results/
+**/results/
+**/results-*/
+log-test.html
+
+# Generated integration artifacts
+/integration/backups/
+/integration/reports/
+
+# Ollama diagnostic captures
+*ollama*capture*.json
