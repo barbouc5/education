@@ -2,11 +2,11 @@ import { CommonModule } from '@angular/common';
 import { Component, DestroyRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, forkJoin, switchMap, tap, catchError, finalize } from 'rxjs';
+import { EMPTY, Observable, forkJoin, switchMap, tap, catchError, finalize, of } from 'rxjs';
 
 import {
-  CatalogValidation, CatalogValidationIssue, ProjectRobotCatalog, RobotKeywordAdmin,
-  RobotKeywordArgumentAdmin, RobotKeywordPayload, RobotResourceAdmin, catalogMetrics,
+  CatalogValidation, CatalogValidationIssue, ProjectRobotCatalog, RobotCatalogEligibility, RobotKeywordAdmin,
+  LocalCatalogPreparationResponse, RobotKeywordArgumentAdmin, RobotKeywordPayload, RobotResourceAdmin, catalogMetrics,
   invalidRoutes, normalizeArguments
 } from '../../core/models/robot-catalog.models';
 import { TestProject } from '../../core/models/project.models';
@@ -24,15 +24,24 @@ type KeywordDraft = Omit<RobotKeywordAdmin, 'id' | 'normalizedName'> & { id?: st
     <app-page-header eyebrow="Configuration" title="Catalogues Robot"
       subtitle="Configurez les actions autorisées pour le projet sélectionné."></app-page-header>
 
+    <section class="project-picker glass-panel">
+      <label for="catalog-project">Projet</label>
+      <select id="catalog-project" [value]="project?.id ?? ''" (change)="changeProject($any($event.target).value)">
+        <option value="">Sélectionner un projet</option>
+        <option *ngFor="let option of projects" [value]="option.id">{{ option.name }}{{ option.active ? '' : ' · inactif' }}</option>
+      </select>
+    </section>
+
     <section class="glass-panel notice" *ngIf="!project">
-      Sélectionnez un projet dans la barre supérieure pour consulter son catalogue.
+      Sélectionnez un projet pour consulter son catalogue.
     </section>
     <ng-container *ngIf="project">
       <section class="glass-panel summary" *ngIf="catalog; else loading">
         <div><small>Projet</small><strong>{{ project.name }}</strong><span>{{ project.technicalKey }}</span></div>
         <div><small>Version configuration</small><strong>{{ catalog.configurationVersion }}</strong></div>
-        <div><small>État catalogue</small><strong [class]="'state ' + catalog.state.toLowerCase()">{{ catalog.state }}</strong></div>
-        <div><small>Exécution</small><strong [class]="catalog.executionState === 'EXECUTABLE' ? 'ok' : 'warning'">{{ catalog.executionState }}</strong></div>
+        <div><small>Activation du catalogue</small><strong [class]="'state ' + catalog.state.toLowerCase()">{{ catalog.state }}</strong></div>
+        <div><small>Admissibilité technique V4</small><strong [class]="generationState === 'EXECUTABLE' ? 'ok' : 'warning'">{{ generationState }}</strong><span>Vérifiée au chargement</span></div>
+        <div><small>Conception logique</small><strong>{{ designAvailable ? 'Conception disponible' : 'Conception indisponible ou non vérifiée' }}</strong></div>
         <div><small>Robot configuré</small><strong>{{ catalog.robotConfigured ? 'Oui' : 'Non' }}</strong></div>
       </section>
       <ng-template #loading><section class="glass-panel notice">{{ loading ? 'Chargement du catalogue…' : message }}</section></ng-template>
@@ -45,11 +54,36 @@ type KeywordDraft = Omit<RobotKeywordAdmin, 'id' | 'normalizedName'> & { id?: st
 
         <section class="glass-panel panel" *ngIf="tab === 'overview'">
           <div class="metrics"><div><strong>{{ metrics.activeKeywords }}</strong><span>Mots-clés actifs</span></div><div><strong>{{ metrics.associatedResources }}</strong><span>Ressources associées</span></div><div><strong>{{ metrics.arguments }}</strong><span>Arguments</span></div><div><strong>{{ metrics.errors }}</strong><span>Erreurs bloquantes</span></div><div><strong>{{ metrics.warnings }}</strong><span>Avertissements</span></div></div>
-          <div class="status-grid"><p><b>Configuration logique :</b> {{ validation?.valid ? 'valide' : 'à corriger' }}</p><p><b>Activé :</b> {{ catalog.state === 'ACTIVE' ? 'oui' : 'non' }}</p><p><b>Exécution :</b> {{ catalog.executionState === 'EXECUTABLE' ? 'autorisée' : 'non autorisée' }}</p></div>
+          <div class="status-grid"><p><b>Configuration logique :</b> {{ validation?.valid ? 'valide' : 'à corriger' }}</p><p><b>Activé :</b> {{ catalog.state === 'ACTIVE' ? 'oui' : 'non' }}</p><p><b>Préparation technique V4 :</b> {{ generationState === 'EXECUTABLE' ? 'admissible' : 'non admissible ou non vérifiée' }}</p></div>
+          <p class="notice" aria-live="polite" data-testid="design-eligibility">
+            <ng-container *ngIf="designEligibility; else designUnknown"><code>{{ designEligibility.status }}</code> — {{ designEligibility.message }}</ng-container>
+            <ng-template #designUnknown>Admissibilité de conception non vérifiée.</ng-template>
+          </p>
+          <p>La validation logique autorise la conception sans Runner. La préparation technique, la publication et l’exécution exigent une certification V4 courante.</p>
+          <p class="notice" aria-live="polite" data-testid="catalog-eligibility">
+            <ng-container *ngIf="eligibility; else eligibilityUnknown"><code>{{ eligibility.status }}</code> — {{ eligibility.status === 'CATALOG_CERTIFICATION_EXPIRED' ? 'Certification physique expirée' : eligibility.message }}</ng-container>
+            <ng-template #eligibilityUnknown>Admissibilité V4 non vérifiée : le diagnostic est indisponible ou ne correspond pas à la version affichée.</ng-template>
+          </p>
+          <button class="secondary-button" [disabled]="busy" (click)="reload()">Actualiser l’admissibilité V4</button>
           <p class="warning">Une validation logique ne constitue pas une certification physique des ressources.</p>
           <div class="actions"><button class="primary-button" [disabled]="busy" (click)="validateCatalog()">Valider le catalogue</button><button class="secondary-button" [disabled]="busy" (click)="activateCatalog()">Activer</button><button class="secondary-button" [disabled]="busy || catalog.state !== 'ACTIVE'" (click)="deactivateCatalog()">Désactiver</button></div>
+          <section *ngIf="project?.id === localDemoProjectId" class="local-preparation" aria-labelledby="local-preparation-title">
+            <h3 id="local-preparation-title">Préparation E2E locale</h3>
+            <p>Vérifie la configuration et réutilise une attestation V4 valide. Si une recertification est nécessaire, ce bouton la demande explicitement au Runner pour les ressources courantes. Aucun mot-clé ni fichier n’est modifié.</p>
+            <button class="primary-button" [disabled]="busy" (click)="prepareLocalCatalog()">{{ busy && localPreparationRunning ? 'Préparation en cours…' : 'Préparer le catalogue local' }}</button>
+            <div *ngIf="localPreparation" class="local-result" [attr.data-state]="localPreparation.status" aria-live="polite">
+              <p><strong>{{ localPreparation.status === 'READY' ? (localPreparation.alreadyReady ? 'Catalogue déjà prêt' : 'Catalogue prêt') : 'Préparation bloquée' }}</strong>
+                · configuration V{{ localPreparation.configurationVersion }}</p>
+              <ol><li *ngFor="let step of localPreparation.steps"><strong>{{ step.name }} — {{ step.status }}</strong>: {{ step.message }}</li></ol>
+              <ul *ngIf="localPreparation.status === 'READY'"><li *ngFor="let resource of localPreparation.catalog.resources" [hidden]="!resource.associated || !resource.associationActive || !resource.registryActive">
+                {{ resource.relativePath }} · SHA-256 {{ resource.sha256 || 'absente' }} · preuve physique {{ resource.physicalVerifiedAt || 'absente' }}
+              </li></ul>
+              <p *ngIf="localPreparation.blockedCode" class="error"><code>{{ localPreparation.blockedCode }}</code> — {{ preparationBlockedMessage }}</p>
+              <p *ngIf="localPreparation.status === 'BLOCKED' && localPreparation.validation?.errors?.length" class="error">Erreurs logiques : {{ localPreparation.validation.errors.length }}. Consultez le rapport de validation ci-dessous.</p>
+            </div>
+          </section>
           <h3>Rapport de validation</h3>
-          <p *ngIf="validation?.unverifiedChecks?.length" class="warning">Contrôles physiques non vérifiés : {{ validation?.unverifiedChecks?.join(', ') }}</p>
+          <p *ngIf="validation?.unverifiedChecks?.length" class="warning">Contrôles non effectués par la validation logique : {{ validation?.unverifiedChecks?.join(', ') }}. Leur réussite est établie séparément par l’attestation signée du Runner et les preuves persistées des ressources.</p>
           <ul class="issues"><li *ngFor="let issue of issues" [class.warning]="issue.severity === 'WARNING'"><b>{{ issue.code }}</b> — {{ issue.path }} : {{ issue.message }}</li><li *ngIf="!issues.length">Aucune erreur ni avertissement.</li></ul>
         </section>
 
@@ -78,29 +112,56 @@ type KeywordDraft = Omit<RobotKeywordAdmin, 'id' | 'normalizedName'> & { id?: st
     </ng-container>
   `,
   styles: [`
-    .summary,.panel,.notice{padding:18px}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.summary div{display:grid;gap:4px}.summary small,.summary span,.item span,.item small{color:var(--color-text-secondary)}.summary strong{font-size:18px}.state,.ok{color:var(--color-status-success-text)}.warning{color:var(--color-status-warning-text);background:var(--color-status-warning-bg);padding:10px;border-radius:8px}.error{color:var(--color-status-danger-text);background:var(--color-status-danger-bg);padding:10px;border-radius:8px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{padding:9px 13px;border:0;border-radius:8px;background:transparent}.tabs button.active{color:var(--color-accent-indigo);background:#eef2ff}.panel{display:grid;gap:14px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.metrics div{padding:12px;border:1px solid var(--color-border-separator);border-radius:9px}.metrics strong,.metrics span{display:block}.metrics strong{font-size:22px}.metrics span{color:var(--color-text-secondary);font-size:12px}.status-grid{display:flex;gap:20px;flex-wrap:wrap}.heading,.item,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.item{padding:13px;border-top:1px solid var(--color-border-separator)}.item>div:first-child{display:grid;gap:4px}.item-actions{display:flex;gap:8px;flex-wrap:wrap}.danger{color:var(--color-status-danger-text)}.editor{padding-top:18px;border-top:1px solid var(--color-border-separator)}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid label,.argument label{display:grid;gap:5px;font-weight:600}.wide{grid-column:1/-1}.check{display:flex!important;align-items:center;gap:7px!important}.argument{display:grid;grid-template-columns:30px repeat(3,minmax(110px,1fr)) minmax(160px,2fr) auto;align-items:start;gap:10px;padding:10px;border:1px solid var(--color-border-separator);border-radius:8px;margin:8px 0}.argument-buttons{display:flex;gap:4px}.argument-buttons button{height:34px}input,textarea,select{width:100%;padding:8px;border:1px solid var(--color-border-separator);border-radius:7px}.issues{margin:0;padding-left:20px}.issues .warning{background:none;padding:0}@media(max-width:850px){.form-grid,.argument{grid-template-columns:1fr}.wide{grid-column:auto}.item,.heading{align-items:flex-start;flex-direction:column}}
+    .project-picker{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:12px 16px}.project-picker label{font-weight:650}.project-picker select{max-width:360px} .summary,.panel,.notice{padding:18px}.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}.summary div{display:grid;gap:4px}.summary small,.summary span,.item span,.item small{color:var(--color-text-secondary)}.summary strong{font-size:18px}.state,.ok{color:var(--color-status-success-text)}.warning{color:var(--color-status-warning-text);background:var(--color-status-warning-bg);padding:10px;border-radius:8px}.error{color:var(--color-status-danger-text);background:var(--color-status-danger-bg);padding:10px;border-radius:8px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{padding:9px 13px;border:0;border-radius:8px;background:transparent}.tabs button.active{color:var(--color-accent-indigo);background:#eef2ff}.panel{display:grid;gap:14px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.metrics div{padding:12px;border:1px solid var(--color-border-separator);border-radius:9px}.metrics strong,.metrics span{display:block}.metrics strong{font-size:22px}.metrics span{color:var(--color-text-secondary);font-size:12px}.status-grid{display:flex;gap:20px;flex-wrap:wrap}.heading,.item,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.item{padding:13px;border-top:1px solid var(--color-border-separator)}.item>div:first-child{display:grid;gap:4px}.item-actions{display:flex;gap:8px;flex-wrap:wrap}.danger{color:var(--color-status-danger-text)}.editor{padding-top:18px;border-top:1px solid var(--color-border-separator)}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid label,.argument label{display:grid;gap:5px;font-weight:600}.wide{grid-column:1/-1}.check{display:flex!important;align-items:center;gap:7px!important}.argument{display:grid;grid-template-columns:30px repeat(3,minmax(110px,1fr)) minmax(160px,2fr) auto;align-items:start;gap:10px;padding:10px;border:1px solid var(--color-border-separator);border-radius:8px;margin:8px 0}.argument-buttons{display:flex;gap:4px}.argument-buttons button{height:34px}input,textarea,select{width:100%;padding:8px;border:1px solid var(--color-border-separator);border-radius:7px}.issues{margin:0;padding-left:20px}.issues .warning{background:none;padding:0}.local-preparation{padding:16px;border:1px solid var(--color-border-separator);border-radius:10px}.local-result{margin-top:14px}.local-result ol{padding-left:22px}.local-result li{margin:7px 0}.local-result[data-state=READY]>p:first-child{color:var(--color-status-success-text)}@media(max-width:850px){.form-grid,.argument{grid-template-columns:1fr}.wide{grid-column:auto}.item,.heading{align-items:flex-start;flex-direction:column}}
   `]
 })
 export class RobotCatalogComponent {
+  readonly localDemoProjectId = '00000000-0000-0000-0000-000000000001';
   private readonly context = inject(ProjectContextService);
   private readonly api = inject(ProjectRobotCatalogService);
   private readonly destroyRef = inject(DestroyRef);
   readonly tabs: { id: Tab; label: string }[] = [{ id: 'overview', label: 'Vue d’ensemble' }, { id: 'keywords', label: 'Mots-clés' }, { id: 'resources', label: 'Ressources Robot' }, { id: 'profile', label: 'Profil Robot' }];
-  project?: TestProject; catalog?: ProjectRobotCatalog; validation?: CatalogValidation; resources: RobotResourceAdmin[] = [];
+  projects: TestProject[] = []; project?: TestProject; catalog?: ProjectRobotCatalog; validation?: CatalogValidation; resources: RobotResourceAdmin[] = [];
   tab: Tab = 'overview'; loading = false; busy = false; message = ''; conflict = false; keywordDraft?: KeywordDraft; profileDraft?: { catalogVersion: string; testSetupKeyword: string; testTeardownKeyword: string };
+  localPreparation?: LocalCatalogPreparationResponse; localPreparationRunning = false;
+  eligibility?: RobotCatalogEligibility;
+  designEligibility?: RobotCatalogEligibility;
 
   constructor() {
+    this.context.projects$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(projects => this.projects = projects);
     this.context.project$.pipe(takeUntilDestroyed(this.destroyRef), tap((project) => this.clear(project)), switchMap((project) => {
       if (!project) return EMPTY;
       this.loading = true;
-      return forkJoin({ catalog: this.api.getCatalog(project.id), validation: this.api.getValidation(project.id), resources: this.api.getApprovedResources(project.id) }).pipe(
+      return forkJoin({ catalog: this.api.getCatalog(project.id), validation: this.api.getValidation(project.id), resources: this.api.getApprovedResources(project.id),
+        eligibility: this.api.getEligibility(project.id).pipe(catchError(() => of(undefined))),
+        designEligibility: this.api.getDesignEligibility(project.id).pipe(catchError(() => of(undefined))) }).pipe(
         finalize(() => this.loading = false), catchError((error) => { this.handleError(error); return EMPTY; })
       );
     })).subscribe((loaded) => {
       if (loaded.catalog.projectId !== this.project?.id) return;
+      this.eligibility = loaded.eligibility?.projectId === loaded.catalog.projectId
+        && loaded.eligibility.configurationVersion === loaded.catalog.configurationVersion ? loaded.eligibility : undefined;
+      this.designEligibility = loaded.designEligibility?.projectId === loaded.catalog.projectId
+        && loaded.designEligibility.configurationVersion === loaded.catalog.configurationVersion ? loaded.designEligibility : undefined;
       this.catalog = loaded.catalog; this.validation = loaded.validation; this.resources = loaded.resources;
       this.profileDraft = loaded.catalog.profile ? { catalogVersion: loaded.catalog.profile.catalogVersion, testSetupKeyword: loaded.catalog.profile.testSetupKeyword, testTeardownKeyword: loaded.catalog.profile.testTeardownKeyword } : undefined;
     });
+  }
+  get designAvailable(): boolean { return this.designEligibility?.eligible === true && this.designEligibility.status === 'DESIGN_READY'; }
+  get generationState(): 'EXECUTABLE' | 'NON_EXECUTABLE' {
+    return this.catalog?.state === 'ACTIVE' && this.catalog.robotConfigured
+      && this.eligibility?.eligible === true && this.eligibility.status === 'ELIGIBLE'
+      ? 'EXECUTABLE' : 'NON_EXECUTABLE';
+  }
+  get preparationBlockedMessage(): string {
+    if (['RUNNER_UNAVAILABLE', 'RUNNER_TIMEOUT', 'RUNNER_HTTP_5XX'].includes(this.localPreparation?.blockedCode ?? '')) {
+      return 'La certification physique V4 nécessite un Runner accessible. Le Runner est injoignable ou temporairement indisponible. Vérifiez sa disponibilité avant de relancer explicitement la préparation. Si le Runner est volontairement désactivé dans le banc E2E, un nouveau bootstrap explicite est nécessaire après expiration de l’attestation.';
+    }
+    return this.localPreparation?.blockedMessage ?? '';
+  }
+  changeProject(id: string): void {
+    const project = this.projects.find(item => item.id === id);
+    if (project?.id !== this.project?.id) this.context.selectProject(project);
   }
   get metrics() { return this.catalog && this.validation ? catalogMetrics(this.catalog, this.validation) : { activeKeywords: 0, associatedResources: 0, arguments: 0, errors: 0, warnings: 0 }; }
   get issues(): CatalogValidationIssue[] { return [...(this.validation?.errors ?? []), ...(this.validation?.warnings ?? [])]; }
@@ -125,10 +186,23 @@ export class RobotCatalogComponent {
   validateCatalog(): void { this.mutate(() => this.api.validate(this.id(), this.version())); }
   activateCatalog(): void { if (!confirm('L’activation exige une validation courante et des ressources physiquement vérifiées. Continuer ?')) return; this.mutate(() => this.api.activate(this.id(), this.version())); }
   deactivateCatalog(): void { if (!confirm('Désactiver le catalogue ? La génération et l’exécution seront bloquées.')) return; this.mutate(() => this.api.deactivate(this.id(), this.version())); }
+  prepareLocalCatalog(): void {
+    const projectId = this.project?.id;
+    if (!projectId || projectId !== this.localDemoProjectId || this.busy) return;
+    this.busy = true; this.localPreparationRunning = true; this.message = ''; this.localPreparation = undefined;
+    this.api.prepareLocalDemo(projectId).pipe(finalize(() => { this.busy = false; this.localPreparationRunning = false; })).subscribe({
+      next: (result) => {
+        if (this.project?.id !== projectId || result.projectId !== projectId) return;
+        this.localPreparation = result;
+        this.reload();
+      },
+      error: (error) => { if (this.project?.id === projectId) this.handleError(error); }
+    });
+  }
   resourceName(id: string): string { return this.resources.find((item) => item.id === id)?.displayName ?? 'Ressource indisponible'; }
   argumentSummary(keyword: RobotKeywordAdmin): string { return keyword.arguments.map((argument) => `${argument.name} (${argument.type})`).join(', '); }
   private mutate(operation: () => Observable<unknown>, activeWarning?: string, done?: () => void): void { if (!this.catalog || this.busy) return; if (!this.api.hasAdminToken()) { this.message = 'Un jeton administrateur est requis pour modifier le catalogue. Configurez-le dans la page Projets.'; return; } if (this.catalog.state === 'ACTIVE' && activeWarning && !confirm(activeWarning)) return; const projectId = this.catalog.projectId; this.busy = true; this.message = ''; this.conflict = false; operation().pipe(finalize(() => this.busy = false)).subscribe({ next: () => { if (this.project?.id !== projectId) return; done?.(); this.reload(); }, error: (error) => this.handleError(error) }); }
-  private clear(project: TestProject | undefined): void { this.project = project; this.catalog = undefined; this.validation = undefined; this.resources = []; this.keywordDraft = undefined; this.profileDraft = undefined; this.message = ''; this.conflict = false; }
+  private clear(project: TestProject | undefined): void { if (this.project?.id !== project?.id) this.localPreparation = undefined; this.project = project; this.catalog = undefined; this.eligibility = undefined; this.designEligibility = undefined; this.validation = undefined; this.resources = []; this.keywordDraft = undefined; this.profileDraft = undefined; this.message = ''; this.conflict = false; }
   private id(): string { return this.catalog!.projectId; } private version(): number { return this.catalog!.configurationVersion; }
   private nextImportOrder(): number { return Math.max(-1, ...this.resources.filter((item) => item.associated).map((item) => item.importOrder ?? -1)) + 1; }
   private handleError(error: unknown): void { const apiError = error instanceof RobotCatalogApiError ? error : undefined; this.conflict = apiError?.code === 'CONFIGURATION_VERSION_CONFLICT'; if (apiError?.code === 'RESOURCE_IN_USE') this.message = `${apiError.message} Dépendances : ${apiError.dependencies.join(', ') || 'non précisées'}.`; else if (apiError?.code === 'RESOURCE_PHYSICAL_VERIFICATION_REQUIRED') this.message = `${apiError.message} Les ressources concernées doivent être vérifiées physiquement avant activation.`; else if (apiError?.code === 'ADMIN_TOKEN_INVALID') this.message = 'Jeton administrateur absent ou incorrect.'; else if (apiError?.code === 'ADMIN_API_DISABLED') this.message = 'L’administration des catalogues est désactivée par le serveur.'; else if (this.conflict) this.message = 'La configuration a été modifiée par un autre administrateur. Rechargez avant de recommencer ; vos modifications locales seront perdues.'; else if (apiError?.status === 404 || (apiError?.status ?? 0) >= 500) this.message = 'API catalogue non disponible ou backend non mis à jour.'; else this.message = apiError?.message ?? 'Le catalogue n’a pas pu être chargé ou modifié.'; }

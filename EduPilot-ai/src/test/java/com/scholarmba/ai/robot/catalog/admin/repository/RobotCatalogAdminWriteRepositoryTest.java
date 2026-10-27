@@ -23,7 +23,7 @@ class RobotCatalogAdminWriteRepositoryTest {
 
         verify(jdbc).update(sql.capture(), eq(7L), eq(projectId));
         assertThat(sql.getValue())
-                .contains("validated_configuration_version = ?", "validated_at = CURRENT_TIMESTAMP")
+                .contains("design_enabled = TRUE", "validated_configuration_version = ?", "validated_at = CURRENT_TIMESTAMP")
                 .doesNotContain("catalog_configured", "resources_configured", "activated_at");
     }
 
@@ -39,5 +39,17 @@ class RobotCatalogAdminWriteRepositoryTest {
         verify(jdbc).update(sql.capture(), eq(resourceId));
         assertThat(sql.getValue()).contains("sha256 = NULL", "physical_verified_at = NULL")
                 .doesNotContain("catalog_configured", "resources_configured", "activated_at");
+    }    @Test void deactivationAndMutationsDisableLogicalAdmission() {
+        var jdbc = mock(JdbcTemplate.class);
+        var repository = new RobotCatalogAdminWriteRepository(jdbc);
+        var project = UUID.randomUUID();
+        repository.deactivate(project);
+        repository.invalidate(project, false);
+        var sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), eq(project));
+        assertThat(sql.getValue()).contains("design_enabled = FALSE");
+        verify(jdbc).update(sql.capture(), eq(false), eq(project));
+        assertThat(sql.getValue()).contains("design_enabled = FALSE", "validated_configuration_version = NULL");
     }
+
 }

@@ -5,6 +5,11 @@ import com.scholarmba.ai.project.model.TestProject;
 import com.scholarmba.ai.project.repository.TestProjectRepository;
 import com.scholarmba.ai.robot.catalog.RobotKeywordCatalog;
 import com.scholarmba.ai.robot.catalog.RobotKeywordCatalogService;
+import com.scholarmba.ai.robot.catalog.admin.model.ProjectRobotCatalogAdminView;
+import com.scholarmba.ai.robot.catalog.admin.service.ProjectRobotCatalogAdminReadService;
+import com.scholarmba.ai.robot.catalog.certification.CatalogEligibilityResult;
+import com.scholarmba.ai.robot.catalog.certification.CatalogEligibilityStatus;
+import com.scholarmba.ai.robot.catalog.certification.CertifiedCatalogEligibilityService;
 import com.scholarmba.ai.robot.exception.ProjectRobotCatalogUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +39,8 @@ class ProjectRobotCatalogServiceTest {
     private RobotResourceRepository resources;
     private ProjectRobotKeywordRepository keywords;
     private ProjectRobotProfileRepository profiles;
+    private ProjectRobotCatalogAdminReadService adminCatalogs;
+    private CertifiedCatalogEligibilityService eligibility;
     private ProjectRobotCatalogService service;
 
     @BeforeEach
@@ -42,7 +49,11 @@ class ProjectRobotCatalogServiceTest {
         resources = mock(RobotResourceRepository.class);
         keywords = mock(ProjectRobotKeywordRepository.class);
         profiles = mock(ProjectRobotProfileRepository.class);
-        service = new ProjectRobotCatalogService(projects, resources, keywords, profiles);
+        adminCatalogs = mock(ProjectRobotCatalogAdminReadService.class);
+        eligibility = mock(CertifiedCatalogEligibilityService.class);
+        service = new ProjectRobotCatalogService(projects, resources, keywords, profiles, adminCatalogs, eligibility);
+        when(eligibility.evaluate(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(CatalogEligibilityResult.eligibleResult());
     }
 
     @Test
@@ -167,7 +178,13 @@ class ProjectRobotCatalogServiceTest {
         when(profiles.findByProjectId(EDUPILOT_ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.loadRequiredForGeneration(EDUPILOT_ID))
                 .isInstanceOf(ProjectRobotCatalogUnavailableException.class)
-                .hasMessageContaining("Aucun catalogue");
+                .hasMessageContaining("Aucun catalogue")
+                .satisfies(exception -> {
+                    ProjectRobotCatalogUnavailableException unavailable =
+                            (ProjectRobotCatalogUnavailableException) exception;
+                    assertThat(unavailable.configurationVersion()).isEqualTo(7L);
+                    assertThat(unavailable.catalogEligibilityStatus()).isEqualTo("CATALOG_CONFIGURATION_INVALID");
+                });
 
         when(profiles.findByProjectId(EDUPILOT_ID)).thenReturn(Optional.of(new ProjectRobotProfile(
                 EDUPILOT_ID, "1.0", "Ouvrir", "Fermer", false, true
@@ -196,6 +213,39 @@ class ProjectRobotCatalogServiceTest {
         assertThatThrownBy(() -> service.loadRequiredForGeneration(EDUPILOT_ID))
                 .isInstanceOf(ProjectRobotCatalogUnavailableException.class)
                 .hasMessageContaining("ressource");
+    }
+
+    @Test
+    void requiresExplicitCertifiedEligibilityAfterStructuralValidation() {
+        configureEduPilotCatalog();
+        ProjectRobotCatalogAdminView view = mock(ProjectRobotCatalogAdminView.class);
+        when(adminCatalogs.load(EDUPILOT_ID)).thenReturn(view);
+
+        ProjectRobotCatalogSnapshot result = service.loadRequiredForGeneration(EDUPILOT_ID);
+
+        assertThat(result.projectId()).isEqualTo(EDUPILOT_ID);
+        verify(eligibility).evaluate(EDUPILOT_ID, result, view);
+    }
+
+    @Test
+    void exposesEligibilityReasonWithoutChangingHistoricalCatalogException() {
+        configureEduPilotCatalog();
+        ProjectRobotCatalogAdminView view = mock(ProjectRobotCatalogAdminView.class);
+        when(adminCatalogs.load(EDUPILOT_ID)).thenReturn(view);
+        when(eligibility.evaluate(org.mockito.ArgumentMatchers.eq(EDUPILOT_ID),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(view)))
+                .thenReturn(CatalogEligibilityResult.rejected(
+                        CatalogEligibilityStatus.CATALOG_CERTIFICATION_EXPIRED,
+                        "La certification V4 est expirée"));
+
+        assertThatThrownBy(() -> service.loadRequiredForGeneration(EDUPILOT_ID))
+                .isInstanceOf(ProjectRobotCatalogUnavailableException.class)
+                .hasMessage("La certification V4 est expirée")
+                .extracting("catalogEligibilityStatus")
+                .isEqualTo("CATALOG_CERTIFICATION_EXPIRED");
+        assertThatThrownBy(() -> service.loadRequiredForGeneration(EDUPILOT_ID))
+                .isInstanceOf(ProjectRobotCatalogUnavailableException.class)
+                .extracting("configurationVersion").isEqualTo(7L);
     }
 
     private void configureEduPilotCatalog() {

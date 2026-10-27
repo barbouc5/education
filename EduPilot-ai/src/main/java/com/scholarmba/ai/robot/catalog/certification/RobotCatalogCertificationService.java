@@ -2,7 +2,6 @@ package com.scholarmba.ai.robot.catalog.certification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.scholarmba.ai.robot.catalog.admin.model.AdminRobotKeyword;
 import com.scholarmba.ai.robot.catalog.admin.model.ProjectRobotCatalogAdminView;
 import com.scholarmba.ai.robot.catalog.admin.repository.RobotCatalogAdminWriteRepository;
 import com.scholarmba.ai.robot.catalog.admin.service.ProjectRobotCatalogAdminReadService;
@@ -46,17 +45,31 @@ public class RobotCatalogCertificationService {
 
     public void certify(UUID project, long expected) {
         ProjectRobotCatalogAdminView view = read.load(project);
-        if (view.configurationVersion() != expected) throw new CertificationException("CONFIGURATION_VERSION_CONFLICT");
-        Map<String, Object> manifest = manifest(view);
+        if (view.configurationVersion() != expected) {
+            logCertificationRefusal(project, expected, "catalog_read", "configuration_version_conflict");
+            throw new CertificationException("CONFIGURATION_VERSION_CONFLICT");
+        }
+        Map<String, Object> manifest = RobotCatalogManifestFactory.from(view);
         String nonce = nonce();
         RunnerCertification attestation = client.certify(project, expected, nonce, manifest);
         try {
             verifier.verify(attestation, project, expected, nonce, manifest);
         } catch (CertificationVerifier.CertificationRejected exception) {
+            String reason = reportShapeReason(attestation, exception.control());
+            logCertificationRefusal(project, expected, "attestation_verification",
+                    reason == null ? "verification_failed:" + safeControl(exception.control()) : reason);
             throw new CertificationException("ATTESTATION_INVALID", exception);
         }
-        if (attestation.resources() == null || attestation.keywords() == null
-                || attestation.keywords().stream().anyMatch(keyword -> !keyword.found())) {
+        if (attestation.resources() == null) {
+            logCertificationRefusal(project, expected, "physical_report", "resources_null");
+            throw new CertificationException("RUNNER_REPORT_INVALID");
+        }
+        if (attestation.keywords() == null) {
+            logCertificationRefusal(project, expected, "physical_report", "keywords_null");
+            throw new CertificationException("RUNNER_REPORT_INVALID");
+        }
+        if (attestation.keywords().stream().anyMatch(keyword -> keyword == null || !keyword.found())) {
+            logCertificationRefusal(project, expected, "physical_report", "keyword_not_found");
             throw new CertificationException("RUNNER_REPORT_INVALID");
         }
         persist(project, expected, manifest, attestation);
@@ -68,7 +81,7 @@ public class RobotCatalogCertificationService {
                     .orElseThrow(() -> new CertificationException("PROJECT_NOT_FOUND"));
             ProjectRobotCatalogAdminView current = read.load(project);
             if (actual != expected || current.configurationVersion() != expected
-                    || !verifier.hash(manifest(current)).equals(attestation.manifestHash())) {
+                    || !verifier.hash(RobotCatalogManifestFactory.from(current)).equals(attestation.manifestHash())) {
                 throw new CertificationException("CONFIGURATION_VERSION_CONFLICT");
             }
 
@@ -94,14 +107,9 @@ public class RobotCatalogCertificationService {
         });
     }
 
+    /** Compatibility entry point retained for focused tests and internal callers. */
     static Map<String, Object> manifest(ProjectRobotCatalogAdminView view) {
-        return Map.of(
-                "resources", view.resources().stream()
-                        .filter(resource -> resource.registryActive() && Boolean.TRUE.equals(resource.associationActive()))
-                        .map(resource -> Map.of("relativePath", resource.relativePath())).toList(),
-                "keywords", view.keywords().stream().filter(AdminRobotKeyword::active)
-                        .map(keyword -> Map.of("name", keyword.name(), "arguments", keyword.arguments().stream()
-                                .map(argument -> Map.of("name", argument.name())).toList())).toList());
+        return RobotCatalogManifestFactory.from(view);
     }
 
     private CertificationException persistenceFailure(String step, Exception exception) {
@@ -116,6 +124,26 @@ public class RobotCatalogCertificationService {
                 sqlException == null ? null : sqlException.getSQLState(),
                 sqlException == null ? null : sqlException.getErrorCode());
         return new CertificationException("CERTIFICATION_PERSISTENCE_FAILED", exception);
+    }
+
+    private String reportShapeReason(RunnerCertification attestation, String verifierControl) {
+        if (attestation == null) return null;
+        if ("resources".equals(verifierControl) && attestation.resources() == null) return "resources_null";
+        if ("keywords".equals(verifierControl) && attestation.keywords() == null) return "keywords_null";
+        if ("keywords".equals(verifierControl) && attestation.keywords() != null
+                && attestation.keywords().stream().anyMatch(keyword -> keyword == null || !keyword.found())) {
+            return "keyword_not_found";
+        }
+        return null;
+    }
+
+    private String safeControl(String control) {
+        return control != null && control.matches("[A-Za-z0-9_-]{1,64}") ? control : "unknown";
+    }
+
+    private void logCertificationRefusal(UUID project, long version, String step, String reason) {
+        LOGGER.warn("robot_catalog_certification_refused projectId={} configurationVersion={} step={} reason={}",
+                project, version, step, reason);
     }
 
     private String nonce() {

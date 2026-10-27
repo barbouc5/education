@@ -3,6 +3,7 @@ package com.scholarmba.ai.project.controller;
 import com.scholarmba.ai.project.model.ProjectConfigurationException;
 import com.scholarmba.ai.project.model.ProjectConflictException;
 import com.scholarmba.ai.project.model.ProjectNotFoundException;
+import com.scholarmba.ai.robot.preview.PreviewException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -14,6 +15,10 @@ import java.util.Map;
 
 @RestControllerAdvice(assignableTypes = TestProjectController.class)
 public class TestProjectExceptionHandler {
+    @ExceptionHandler(PreviewException.class)
+    ResponseEntity<Map<String, String>> access(PreviewException exception) {
+        return ResponseEntity.status(exception.status()).body(Map.of("code", exception.code(), "message", exception.code()));
+    }
     @ExceptionHandler(ProjectNotFoundException.class)
     ResponseEntity<Map<String, String>> notFound() {
         return error(HttpStatus.NOT_FOUND, "PROJECT_CONTEXT_NOT_FOUND", "Projet ou environnement introuvable");

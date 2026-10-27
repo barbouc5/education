@@ -21,8 +21,14 @@ class CertificationVerifierTest {
   Signature s=Signature.getInstance("Ed25519");s.initSign(pair.getPrivate());s.update(canonical(unsigned));String signature=Base64.getEncoder().encodeToString(s.sign());
   RunnerCertification good=new RunnerCertification(project,2,unsigned.manifestHash(),unsigned.runnerId(),unsigned.verifierVersion(),unsigned.imageDigest(),now,now.plusSeconds(60),nonce,unsigned.resources(),unsigned.keywords(),"test-key",signature);
   verifier.verify(good,project,2,nonce,manifest);
-  assertThatThrownBy(()->verifier.verify(new RunnerCertification(project,2,unsigned.manifestHash(),"other","1",p.getImageDigest(),now,now.plusSeconds(60),nonce,unsigned.resources(),unsigned.keywords(),"test-key",signature),project,2,nonce,manifest)).isInstanceOf(CertificationVerifier.CertificationRejected.class);
+  assertThatThrownBy(()->verifier.verify(new RunnerCertification(project,2,unsigned.manifestHash(),"other","1",p.getImageDigest(),now,now.plusSeconds(60),nonce,unsigned.resources(),unsigned.keywords(),"test-key",signature),project,2,nonce,manifest))
+    .isInstanceOfSatisfying(CertificationVerifier.CertificationRejected.class, rejected -> assertThat(rejected.control()).isEqualTo("runnerId"));
   assertThatThrownBy(()->verifier.verify(new RunnerCertification(project,2,unsigned.manifestHash(),"runner-test","1",p.getImageDigest(),now,now.plusSeconds(60),"other",unsigned.resources(),unsigned.keywords(),"test-key",signature),project,2,nonce,manifest)).isInstanceOf(CertificationVerifier.CertificationRejected.class);
+  assertThatThrownBy(()->verifier.verify(new RunnerCertification(project,2,unsigned.manifestHash(),"runner-test","1",
+          "sha256:eb8a4716904c8cc0cdcde1fbeb8f44f83b760465b1d02f9fc253898829d464e0",now,now.plusSeconds(60),nonce,
+          unsigned.resources(),unsigned.keywords(),"test-key",signature),project,2,nonce,manifest))
+    .isInstanceOfSatisfying(CertificationVerifier.CertificationRejected.class,
+            rejected -> assertThat(rejected.control()).isEqualTo("imageDigest"));
   assertThatThrownBy(()->verifier.verify(new RunnerCertification(project,2,"b".repeat(64),"runner-test","1",p.getImageDigest(),now,now.plusSeconds(60),nonce,unsigned.resources(),unsigned.keywords(),"test-key",signature),project,2,nonce,manifest)).isInstanceOf(CertificationVerifier.CertificationRejected.class);
  }
  private byte[] canonical(RunnerCertification value)throws Exception{return new ObjectMapper().findAndRegisterModules().configure(com.fasterxml.jackson.databind.MapperFeature.SORT_PROPERTIES_ALPHABETICALLY,true).configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS,true).configure(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS,false).writeValueAsBytes(value);}

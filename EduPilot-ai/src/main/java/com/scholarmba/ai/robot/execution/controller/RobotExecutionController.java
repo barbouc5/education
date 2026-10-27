@@ -39,7 +39,7 @@ public class RobotExecutionController {
                 request.getProjectId(), request.getEnvironmentId(), true
         );
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(executionService.start(
-                request.getSuite(), context.environment().runnerBaseUrl()
+                request.getProjectId(), request.getSuite(), context.environment().runnerBaseUrl()
         ));
     }
 

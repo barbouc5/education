@@ -44,9 +44,11 @@ public class RobotScenarioExceptionHandler {
     }
 
     @ExceptionHandler(ProjectRobotCatalogUnavailableException.class)
-    ResponseEntity<RobotScenarioErrorResponse> handleMissingCatalog() {
-        return error(HttpStatus.CONFLICT, "PROJECT_ROBOT_CATALOG_UNAVAILABLE",
-                "Le catalogue Robot du projet est absent, inactif ou incomplet");
+    ResponseEntity<RobotScenarioErrorResponse> handleMissingCatalog(ProjectRobotCatalogUnavailableException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new RobotScenarioErrorResponse(
+                "PROJECT_ROBOT_CATALOG_UNAVAILABLE",
+                "Le catalogue Robot du projet est absent, inactif ou incomplet",
+                exception.catalogEligibilityStatus()));
     }
 
     @ExceptionHandler(OllamaUnavailableException.class)

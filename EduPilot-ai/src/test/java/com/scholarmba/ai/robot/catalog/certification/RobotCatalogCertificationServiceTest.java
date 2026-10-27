@@ -93,6 +93,52 @@ class RobotCatalogCertificationServiceTest {
         verifyNoInteractions(repository, locks);
     }
 
+    @Test void rejectsNullResourcesAsAnInvalidPhysicalReport() {
+        when(client.certify(eq(projectId), eq(7L), any(), any())).thenAnswer(call -> {
+            RunnerCertification valid = attestation((String) call.getArgument(2), 7);
+            return new RunnerCertification(valid.projectId(), valid.configurationVersion(), valid.manifestHash(),
+                    valid.runnerId(), valid.verifierVersion(), valid.imageDigest(), valid.verifiedAt(), valid.expiresAt(),
+                    valid.nonce(), null, valid.keywords(), valid.keyId(), valid.signature());
+        });
+        assertCode(() -> service.certify(projectId, 7), "RUNNER_REPORT_INVALID");
+        verifyNoInteractions(repository, locks);
+    }
+
+    @Test void rejectsNullKeywordsAsAnInvalidPhysicalReport() {
+        when(client.certify(eq(projectId), eq(7L), any(), any())).thenAnswer(call -> {
+            RunnerCertification valid = attestation((String) call.getArgument(2), 7);
+            return new RunnerCertification(valid.projectId(), valid.configurationVersion(), valid.manifestHash(),
+                    valid.runnerId(), valid.verifierVersion(), valid.imageDigest(), valid.verifiedAt(), valid.expiresAt(),
+                    valid.nonce(), valid.resources(), null, valid.keyId(), valid.signature());
+        });
+        assertCode(() -> service.certify(projectId, 7), "RUNNER_REPORT_INVALID");
+        verifyNoInteractions(repository, locks);
+    }
+
+    @Test void rejectsPresentButNotFoundKeywordAsAnInvalidPhysicalReport() {
+        when(client.certify(eq(projectId), eq(7L), any(), any())).thenAnswer(call -> {
+            RunnerCertification valid = attestation((String) call.getArgument(2), 7);
+            return new RunnerCertification(valid.projectId(), valid.configurationVersion(), valid.manifestHash(),
+                    valid.runnerId(), valid.verifierVersion(), valid.imageDigest(), valid.verifiedAt(), valid.expiresAt(),
+                    valid.nonce(), valid.resources(), List.of(new RunnerCertification.Keyword("Aller", false, List.of("path"))),
+                    valid.keyId(), valid.signature());
+        });
+        assertCode(() -> service.certify(projectId, 7), "RUNNER_REPORT_INVALID");
+        verifyNoInteractions(repository, locks);
+    }
+
+    @Test void preservesCryptographicRejectionForMalformedUnsignedReport() {
+        doThrow(new CertificationVerifier.CertificationRejected()).when(verifier).verify(any(), eq(projectId), eq(7L), any(), any());
+        when(client.certify(eq(projectId), eq(7L), any(), any())).thenAnswer(call -> {
+            RunnerCertification valid = attestation((String) call.getArgument(2), 7);
+            return new RunnerCertification(valid.projectId(), valid.configurationVersion(), valid.manifestHash(),
+                    valid.runnerId(), valid.verifierVersion(), valid.imageDigest(), valid.verifiedAt(), valid.expiresAt(),
+                    valid.nonce(), null, valid.keywords(), valid.keyId(), valid.signature());
+        });
+        assertCode(() -> service.certify(projectId, 7), "ATTESTATION_INVALID");
+        verifyNoInteractions(repository, locks);
+    }
+
     private ProjectRobotCatalogAdminView view(long version) {
         return new ProjectRobotCatalogAdminView(projectId, version, false,
                 new AdminRobotProfile(projectId, "1.0", "setup", "teardown", false, true, null, null, null),

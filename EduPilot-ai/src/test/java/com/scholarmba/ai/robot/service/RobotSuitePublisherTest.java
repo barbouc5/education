@@ -26,6 +26,62 @@ class RobotSuitePublisherTest {
 
     private static final String SOURCE = "*** Test Cases ***\nScenario\n    No Operation\n";
 
+    @Test void stablePublicationReusesExactUtf8BytesWithoutRenaming() throws Exception {
+        var source = new GeneratedRobotScenario("stable.robot", SOURCE + "# élève\r\n");
+        var one = publisher(temporaryDirectory).publishStable(source);
+        var two = publisher(temporaryDirectory).publishStable(source);
+        assertThat(two).isEqualTo(one);
+        assertThat(Files.readAllBytes(temporaryDirectory.resolve(one.fileName())))
+                .isEqualTo(source.robotSource().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(one.sha256()).isEqualTo(sha256(source.robotSource()));
+        assertThat(one.byteSize()).isEqualTo(source.robotSource().getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+    }
+    @Test void stablePublicationRejectsDifferentContentAndPreservesIt() throws Exception {
+        Files.writeString(temporaryDirectory.resolve("stable.robot"), "existing");
+        assertThatThrownBy(() -> publisher(temporaryDirectory).publishStable(generated("stable.robot")))
+                .isInstanceOf(com.scholarmba.ai.robot.exception.RobotSuiteContentConflictException.class);
+        assertThat(Files.readString(temporaryDirectory.resolve("stable.robot"))).isEqualTo("existing");
+        assertThat(temporaryDirectory.resolve("stable-2.robot")).doesNotExist();
+    }
+    @Test void stablePublicationRequiresIdenticalLineEndings() throws Exception {
+        Files.writeString(temporaryDirectory.resolve("stable.robot"), SOURCE.replace("\n", "\r\n"));
+        assertThatThrownBy(() -> publisher(temporaryDirectory).publishStable(generated("stable.robot")))
+                .isInstanceOf(com.scholarmba.ai.robot.exception.RobotSuiteContentConflictException.class);
+    }
+    @Test void stablePublicationRefusesUnsupportedAtomicMoveWithoutFallback() {
+        var publisher = failingPublisher(new AtomicMoveNotSupportedException("source", "target", "unsupported"));
+        assertThatThrownBy(() -> publisher.publishStable(generated("stable.robot"))).isInstanceOf(RobotSuitePublicationException.class);
+        assertThat(temporaryDirectory.resolve("stable.robot")).doesNotExist(); assertThat(temporaryFiles()).isEmpty();
+    }
+    @Test void separatePublisherInstancesConvergeWhenPublishingConcurrently() throws Exception {
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var results = new java.util.ArrayList<java.util.concurrent.Future<com.scholarmba.ai.robot.model.PublishedRobotSuite>>();
+            for (int i = 0; i < 4; i++) results.add(pool.submit(() -> { start.await(); return publisher(temporaryDirectory).publishStable(generated("stable.robot")); }));
+            start.countDown();
+            var one = results.getFirst().get(15, java.util.concurrent.TimeUnit.SECONDS);
+            for (var result : results) assertThat(result.get(15, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(one);
+        }
+        assertThat(temporaryFiles()).isEmpty();
+    }
+    @Test void separateJvmProcessesCannotOverwriteIncompatibleStableContent() throws Exception {
+        var javaExecutable = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        var cp = System.getProperty("java.class.path");
+        var one = new ProcessBuilder(javaExecutable, "-cp", cp, PublisherProcess.class.getName(), temporaryDirectory.toString(), "first").redirectErrorStream(true).start();
+        var two = new ProcessBuilder(javaExecutable, "-cp", cp, PublisherProcess.class.getName(), temporaryDirectory.toString(), "second").redirectErrorStream(true).start();
+        assertThat(one.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(two.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(java.util.List.of(one.exitValue(), two.exitValue())).containsExactlyInAnyOrder(0, 3);
+        assertThat(Files.readString(temporaryDirectory.resolve("shared.robot"))).isIn("first", "second");
+    }
+    public static class PublisherProcess {
+        public static void main(String[] args) {
+            var properties = new RobotRunnerProperties(); properties.setTestsDirectory(Path.of(args[0]));
+            try { new RobotSuitePublisher(properties).publishStable(new GeneratedRobotScenario("shared.robot", args[1])); }
+            catch (com.scholarmba.ai.robot.exception.RobotSuiteContentConflictException e) { System.exit(3); }
+        }
+    }
+
     @TempDir
     Path temporaryDirectory;
 
@@ -36,8 +92,7 @@ class RobotSuitePublisherTest {
         var published = publisher.publish(generated("scenario.robot"));
 
         assertThat(published.fileName()).isEqualTo("scenario.robot");
-        assertThat(published.path().getParent()).isEqualTo(temporaryDirectory.toRealPath());
-        assertThat(Files.readString(published.path())).isEqualTo(SOURCE);
+        assertThat(Files.readString(temporaryDirectory.resolve(published.fileName()))).isEqualTo(SOURCE);
         assertThat(temporaryFiles()).isEmpty();
     }
 
@@ -47,7 +102,7 @@ class RobotSuitePublisherTest {
 
         var published = publisher(temporaryDirectory).publish(generated("scenario.robot"));
 
-        assertThat(Files.getPosixFilePermissions(published.path()))
+        assertThat(Files.getPosixFilePermissions(temporaryDirectory.resolve(published.fileName())))
                 .isEqualTo(PosixFilePermissions.fromString("rw-r--r--"));
     }
 
@@ -74,7 +129,7 @@ class RobotSuitePublisherTest {
         var published = publisher(temporaryDirectory).publish(generated);
 
         assertThat(published.fileName()).isEqualTo(generated.fileName());
-        assertThat(Files.readString(published.path())).isEqualTo(generated.robotSource());
+        assertThat(Files.readString(temporaryDirectory.resolve(published.fileName()))).isEqualTo(generated.robotSource());
     }
 
     @Test
@@ -99,7 +154,7 @@ class RobotSuitePublisherTest {
 
         assertThat(published.fileName()).isEqualTo("scenario-2.robot");
         assertThat(Files.readString(existing)).isEqualTo("historique");
-        assertThat(Files.readString(published.path())).isEqualTo(SOURCE);
+        assertThat(Files.readString(temporaryDirectory.resolve(published.fileName()))).isEqualTo(SOURCE);
     }
 
     @Test
@@ -205,5 +260,10 @@ class RobotSuitePublisherTest {
 
     private boolean supportsPosixPermissions(Path path) throws IOException {
         return Files.getFileStore(path).supportsFileAttributeView(PosixFileAttributeView.class);
+    }
+
+    private String sha256(String source) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(source.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 }

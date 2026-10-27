@@ -6,8 +6,7 @@ import { TestProjectService } from './test-project.service';
 
 @Injectable({ providedIn: 'root' })
 export class ProjectContextService {
-  private readonly projectKey = 'edupilot-current-project';
-  private readonly environmentKey = 'edupilot-current-environment';
+  private projectLoadGeneration = 0;
   readonly projects$ = new BehaviorSubject<TestProject[]>([]);
   readonly environments$ = new BehaviorSubject<TestEnvironment[]>([]);
   readonly project$ = new BehaviorSubject<TestProject | undefined>(undefined);
@@ -19,32 +18,27 @@ export class ProjectContextService {
   constructor(private readonly api: TestProjectService) {}
 
   load(): void {
+    const generation = ++this.projectLoadGeneration;
     this.api.listProjects().subscribe((projects) => {
+      if (generation !== this.projectLoadGeneration) return;
       this.projects$.next(projects);
-      const saved = localStorage.getItem(this.projectKey);
-      this.selectProject(projects.find((item) => item.id === saved) ?? projects.find((item) => item.active));
+      const active = projects.filter(item => item.active);
+      const selected = active.length === 1 ? active[0] : undefined;
+      this.selectProject(selected);
     });
   }
 
   refresh(): void { this.load(); }
 
   selectProject(project: TestProject | undefined): void {
+    this.projectLoadGeneration++;
     this.project$.next(project);
     this.environment$.next(undefined);
     this.environments$.next([]);
-    if (!project) return;
-    localStorage.setItem(this.projectKey, project.id);
-    this.api.listEnvironments(project.id).subscribe((environments) => {
-      this.environments$.next(environments);
-      const saved = localStorage.getItem(this.environmentKey);
-      this.selectEnvironment(environments.find((item) => item.id === saved)
-        ?? environments.find((item) => item.active));
-    });
   }
 
   selectEnvironment(environment: TestEnvironment | undefined): void {
     if (environment && environment.projectId !== this.project$.value?.id) return;
     this.environment$.next(environment);
-    if (environment) localStorage.setItem(this.environmentKey, environment.id);
   }
 }

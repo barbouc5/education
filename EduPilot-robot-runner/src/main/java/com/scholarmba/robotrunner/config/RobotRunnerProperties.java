@@ -16,7 +16,7 @@ import java.time.Duration;
 public class RobotRunnerProperties {
 
     @NotBlank
-    private String image = "edupilot-robot-runner:18.9.1";
+    private String image = "edupilot-robot-framework@sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f";
     @NotNull
     private Path e2eDirectory;
     @NotNull
@@ -44,11 +44,17 @@ public class RobotRunnerProperties {
     private String authToken;
     @NotBlank private String runnerId = "edupilot-runner-local";
     @NotBlank private String verifierVersion = "1";
-    @NotBlank private String imageDigest = "unconfigured";
+    @NotBlank private String imageDigest = "sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f";
     @NotBlank private String signingKeyId = "default";
     private String signingPrivateKey;
     private Path signingPrivateKeyFile;
     @NotNull private Duration certificationTtl = Duration.ofMinutes(15);
+    @Min(1) @Max(64) private int verifiedMaxResources = 64;
+    @Min(1024) @Max(16_777_216) private long verifiedMaxBundleBytes = 4_194_304;
+    @Min(1) @Max(32) private int verifiedMaxPathDepth = 12;
+    @NotNull private Duration verifiedPreparationTimeout = Duration.ofSeconds(5);
+    @NotNull private Duration verifiedAuthorizationTtl = Duration.ofSeconds(30);
+    @Min(1024) @Max(67_108_864) private long verifiedMaxReportBytes = 16_777_216;
 
     public String getImage() { return image; }
     public void setImage(String image) { this.image = image; }
@@ -85,4 +91,16 @@ public class RobotRunnerProperties {
     public String getSigningPrivateKey() { return signingPrivateKey; } public void setSigningPrivateKey(String value) { signingPrivateKey = value; }
     public Path getSigningPrivateKeyFile() { return signingPrivateKeyFile; } public void setSigningPrivateKeyFile(Path value) { signingPrivateKeyFile = value; }
     public Duration getCertificationTtl() { return certificationTtl; } public void setCertificationTtl(Duration value) { certificationTtl = value; }
+    public int getVerifiedMaxResources() { return verifiedMaxResources; }
+    public void setVerifiedMaxResources(int value) { verifiedMaxResources = value; }
+    public long getVerifiedMaxBundleBytes() { return verifiedMaxBundleBytes; }
+    public void setVerifiedMaxBundleBytes(long value) { verifiedMaxBundleBytes = value; }
+    public int getVerifiedMaxPathDepth() { return verifiedMaxPathDepth; }
+    public void setVerifiedMaxPathDepth(int value) { verifiedMaxPathDepth = value; }
+    public Duration getVerifiedPreparationTimeout() { return verifiedPreparationTimeout; }
+    public void setVerifiedPreparationTimeout(Duration value) { verifiedPreparationTimeout = value; }
+    public Duration getVerifiedAuthorizationTtl() { return verifiedAuthorizationTtl; }
+    public void setVerifiedAuthorizationTtl(Duration value) { verifiedAuthorizationTtl = value; }
+    public long getVerifiedMaxReportBytes() { return verifiedMaxReportBytes; }
+    public void setVerifiedMaxReportBytes(long value) { verifiedMaxReportBytes = value; }
 }

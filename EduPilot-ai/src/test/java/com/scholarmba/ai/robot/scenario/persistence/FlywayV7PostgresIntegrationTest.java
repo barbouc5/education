@@ -32,7 +32,7 @@ class FlywayV7PostgresIntegrationTest {
         String password = System.getProperty("edupilot.v7.jdbc-password");
         DataSource source = new DriverManagerDataSource(url, user, password);
         Flyway.configure().dataSource(source).schemas("edupilot_test").defaultSchema("edupilot_test")
-                .createSchemas(true).locations("classpath:db/test-platform").load().migrate();
+                .createSchemas(true).locations("classpath:db/test-platform").target("8").load().migrate();
         JdbcTemplate jdbc = new JdbcTemplate(source);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.flyway_schema_history WHERE success AND version IS NOT NULL", Integer.class))
                 .isEqualTo(8);

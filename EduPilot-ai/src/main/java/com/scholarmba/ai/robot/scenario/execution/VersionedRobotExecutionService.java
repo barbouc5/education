@@ -3,14 +3,16 @@ package com.scholarmba.ai.robot.scenario.execution;
 import com.scholarmba.ai.project.service.TestProjectService;
 import com.scholarmba.ai.robot.execution.client.RobotRunnerClient;
 import com.scholarmba.ai.robot.execution.dto.RobotExecutionResponse;
+import com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionSpec;
 import com.scholarmba.ai.robot.execution.model.RobotReport;
 import com.scholarmba.ai.robot.execution.model.RobotReportType;
 import com.scholarmba.ai.robot.scenario.persistence.*;
 import com.scholarmba.ai.robot.scenario.service.RobotScenarioManagementException;
-import com.scholarmba.ai.robot.service.RobotSuitePublisher;
+import com.scholarmba.ai.robot.service.RobotSuiteStorage;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,9 +32,17 @@ public class VersionedRobotExecutionService {
     private final RobotScenarioPersistenceRepository repository;
     private final TestProjectService projects;
     private final RobotRunnerClient runner;
-    private final RobotSuitePublisher publisher;
-    public VersionedRobotExecutionService(RobotScenarioPersistenceRepository repository, TestProjectService projects, RobotRunnerClient runner, RobotSuitePublisher publisher) {
-        this.repository=repository; this.projects=projects; this.runner=runner; this.publisher=publisher;
+    private final RobotSuiteStorage storage;
+    private final ScenarioExecutionAdmissionService admission;
+    @Autowired
+    public VersionedRobotExecutionService(RobotScenarioPersistenceRepository repository, TestProjectService projects,
+            RobotRunnerClient runner, RobotSuiteStorage storage, ScenarioExecutionAdmissionService admission) {
+        this.repository=repository; this.projects=projects; this.runner=runner; this.storage=storage; this.admission=admission;
+    }
+    /** Historical unit-test seam; production wiring always supplies deterministic admission. */
+    VersionedRobotExecutionService(RobotScenarioPersistenceRepository repository, TestProjectService projects,
+            RobotRunnerClient runner, RobotSuiteStorage storage) {
+        this(repository, projects, runner, storage, null);
     }
     public StoredRobotExecution start(UUID projectId, UUID scenarioId, UUID versionId, UUID environmentId, String idempotencyKey) {
         var version=repository.findVersionById(projectId,versionId).orElseThrow(()->error("SCENARIO_VERSION_NOT_FOUND","Version introuvable"));
@@ -52,11 +62,18 @@ public class VersionedRobotExecutionService {
     }
     private LaunchResult launch(UUID projectId, StoredRobotScenarioVersion version, UUID environmentId,
                                 String idempotencyKey, UUID replayedFromExecutionId) {
+        boolean deterministic = repository.hasDeterministicProvenance(projectId, version.id());
+        ScenarioExecutionAdmissionService.Admission admitted = null;
+        if (deterministic) {
+            if (admission == null) throw new IllegalStateException("Deterministic admission unavailable");
+            admitted = admission.admit(projectId, version.scenarioId(), version.id());
+        } else {
+            if(version.publicationStatus()!=RobotScenarioVersionPublicationStatus.PUBLISHED || version.publishedSuiteReference()==null)
+                throw error("SCENARIO_VERSION_NOT_PUBLISHED","La version doit être publiée");
+            if (!storage.matchesPublishedContent(version.publishedSuiteReference(), version.robotSource()))
+                throw error("SCENARIO_PUBLISHED_SOURCE_MISSING","La suite publiée ne correspond plus à la version immuable");
+        }
         var context=projects.resolveContext(projectId, environmentId, true);
-        if(version.publicationStatus()!=RobotScenarioVersionPublicationStatus.PUBLISHED || version.publishedSuiteReference()==null)
-            throw error("SCENARIO_VERSION_NOT_PUBLISHED","La version doit être publiée");
-        if (!publisher.matchesPublishedContent(version.publishedSuiteReference(), version.robotSource()))
-            throw error("SCENARIO_PUBLISHED_SOURCE_MISSING","La suite publiée ne correspond plus à la version immuable");
         // The suite reference originates only from the server publication workflow.
         StoredRobotExecution claim;
         try {
@@ -75,10 +92,21 @@ public class VersionedRobotExecutionService {
             return new LaunchResult(existing, false);
         }
         try {
-            RobotExecutionResponse started=runner.start(version.publishedSuiteReference(), context.environment().runnerBaseUrl());
+            RobotExecutionResponse started;
+            if (deterministic) {
+                started = runner.startVerified(new VerifiedRobotExecutionSpec(claim.id(), admitted.suiteReference(),
+                        admitted.suiteSha256(), admitted.suiteBytes(), admitted.resources(), admitted.imageDigest(),
+                        context.environment().runnerBaseUrl(), admitted.validUntil()));
+                if (!claim.id().equals(started.id()))
+                    throw new com.scholarmba.ai.robot.execution.model.RobotRunnerUnavailableException("Runner correlation invalide");
+            } else {
+                started=runner.start(version.publishedSuiteReference(), context.environment().runnerBaseUrl());
+            }
             return new LaunchResult(repository.bindRunnerExecution(projectId,claim.id(),started.id()).orElse(claim), true);
         } catch (RuntimeException exception) {
-            repository.markUnknown(projectId,claim.id(),"Démarrage Runner ambigu ou indisponible",Instant.now());
+            if (deterministic) repository.markUnknownWithRunnerExecution(projectId, claim.id(), claim.id(),
+                    "Démarrage Runner ambigu ou indisponible", Instant.now());
+            else repository.markUnknown(projectId,claim.id(),"Démarrage Runner ambigu ou indisponible",Instant.now());
             throw exception;
         }
     }
@@ -86,14 +114,32 @@ public class VersionedRobotExecutionService {
     private record LaunchResult(StoredRobotExecution execution, boolean created) { }
     public StoredRobotExecution refresh(UUID projectId, UUID executionId) {
         StoredRobotExecution stored=repository.findExecution(projectId,executionId).orElseThrow(()->error("EXECUTION_NOT_FOUND","Exécution introuvable"));
-        RobotExecutionResponse state=runner.get(stored.runnerExecutionId());
+        // UNKNOWN is deliberately terminal. Recovering a report must not silently reclassify it.
+        if (stored.status() == RobotExecutionStatus.UNKNOWN) return stored;
+        if (stored.runnerExecutionId() == null) return repository.markUnknown(projectId, executionId,
+                "Identifiant Runner indisponible", Instant.now()).orElse(stored);
+        RobotExecutionResponse state;
+        try {
+            state = runner.get(stored.runnerExecutionId());
+        } catch (RuntimeException exception) {
+            if (exception instanceof com.scholarmba.ai.robot.execution.model.RobotExecutionNotFoundException
+                    || Integer.valueOf(404).equals(httpStatus(exception)))
+                return repository.markUnknown(projectId, executionId, "Aucun résultat Runner fiable", Instant.now()).orElse(stored);
+            throw exception;
+        }
+        if (!stored.runnerExecutionId().equals(state.id()))
+            throw error("EXECUTION_RUNNER_CORRELATION_INVALID", "Identifiant Runner incohérent");
         RobotExecutionStatus target=RobotExecutionStatus.valueOf(state.status().name());
         StoredRobotExecution updated=repository.transitionExecution(projectId,executionId,target,state.startedAt(),state.finishedAt(),state.exitCode(),safe(state.message()));
         if(updated.status().terminal()) captureReports(updated);
         return updated;
     }
     public StoredRobotExecution get(UUID projectId, UUID executionId) { return repository.findExecution(projectId,executionId).orElseThrow(()->error("EXECUTION_NOT_FOUND","Exécution introuvable")); }
-    public List<StoredRobotExecution> list(UUID projectId, UUID scenarioId) { return repository.listExecutions(projectId,scenarioId); }
+    public List<StoredRobotExecution> list(UUID projectId, UUID scenarioId) {
+        repository.findScenario(projectId, scenarioId)
+                .orElseThrow(() -> error("SCENARIO_NOT_FOUND", "Scénario introuvable"));
+        return repository.listExecutions(projectId,scenarioId);
+    }
     public RobotExecutionHistoryPage history(UUID projectId, UUID scenarioId, UUID versionId, UUID environmentId,
                                              RobotExecutionStatus status, Instant from, Instant to,
                                              int page, int size, String sort) {
@@ -133,8 +179,24 @@ public class VersionedRobotExecutionService {
         }
     }
     private void storeReport(StoredRobotExecution execution, RobotReport report) {
-        try { repository.createReport(UUID.randomUUID(),execution.id(),RobotExecutionReportType.valueOf(report.type().name()+"_"+(report.type()==RobotReportType.OUTPUT?"XML":"HTML")), "executions/"+execution.runnerExecutionId()+"/"+report.type().fileName(), sha(report.content()),report.content().length); }
-        catch(DuplicateKeyException ignored) { /* report type already persisted by an earlier refresh */ }
+        RobotExecutionReportType persistedType = RobotExecutionReportType.valueOf(report.type().name()+"_"+(report.type()==RobotReportType.OUTPUT?"XML":"HTML"));
+        String digest = sha(report.content());
+        var existing = repository.findReport(execution.id(), persistedType);
+        if (existing.isPresent()) {
+            requireSameReport(existing.orElseThrow(), digest, report.content().length);
+            return;
+        }
+        try { repository.createReport(UUID.randomUUID(),execution.id(),persistedType,
+                "executions/"+execution.runnerExecutionId()+"/"+report.type().fileName(), digest,report.content().length); }
+        catch(DuplicateKeyException race) {
+            var concurrent = repository.findReport(execution.id(), persistedType)
+                    .orElseThrow(() -> error("EXECUTION_REPORT_INTEGRITY_INVALID", "Métadonnées de rapport incohérentes"));
+            requireSameReport(concurrent, digest, report.content().length);
+        }
+    }
+    private void requireSameReport(StoredRobotExecutionReport stored, String digest, long size) {
+        if (!stored.sha256().equals(digest) || stored.byteSize() != size)
+            throw error("EXECUTION_REPORT_INTEGRITY_INVALID", "Le rapport Runner diffère des métadonnées persistées");
     }
     private static Integer httpStatus(Throwable exception) {
         for (Throwable current = exception; current != null; current = current.getCause()) {

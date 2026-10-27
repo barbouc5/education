@@ -89,6 +89,16 @@ test('mutation transmet jeton, version attendue et arguments atomiques', async (
   equal(headers.get('X-EduPilot-Admin-Token'), 'admin-token', 'jeton mutation');
 });
 
+test('préparation locale du catalogue est un POST dédié sans jeton administrateur navigateur', async () => {
+  const http = new FakeHttp();
+  const service = new ProjectRobotCatalogService(http as never, { getAdminToken: () => { throw new Error('token must not be read'); } } as never);
+  await firstValueFrom(service.prepareLocalDemo('00000000-0000-0000-0000-000000000001'));
+  equal(http.method, 'POST', 'méthode de préparation');
+  equal(http.url, '/api/test-projects/00000000-0000-0000-0000-000000000001/robot-catalog/prepare-local', 'route locale exacte');
+  equal(http.body, null, 'pas de corps contrôlé par le client');
+  assert(http.options === undefined, 'aucun jeton client transmis');
+});
+
 test('suppression conserve le corps versionné', async () => {
   const http = new FakeHttp();
   const service = new ProjectRobotCatalogService(http as never, { getAdminToken: () => 'admin-token' } as never);

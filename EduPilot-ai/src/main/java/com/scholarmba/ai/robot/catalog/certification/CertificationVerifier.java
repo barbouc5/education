@@ -34,17 +34,19 @@ public class CertificationVerifier {
     public void verify(RunnerCertification attestation, UUID projectId, long version, String nonce, Object manifest) {
         try {
             if (blank(properties.getRunnerId()) || blank(properties.getImageDigest()) || blank(properties.getKeyId())
-                    || !hasTrustedPublicKey() || attestation == null
-                    || !Objects.equals(attestation.projectId(), projectId)
-                    || attestation.configurationVersion() != version || !Objects.equals(attestation.nonce(), nonce)
-                    || !Objects.equals(attestation.runnerId(), properties.getRunnerId())
-                    || !Objects.equals(attestation.imageDigest(), properties.getImageDigest())
-                    || !Objects.equals(attestation.keyId(), properties.getKeyId())
-                    || attestation.verifiedAt() == null || attestation.expiresAt() == null
-                    || attestation.verifiedAt().isAfter(Instant.now().plusSeconds(60))
-                    || !attestation.expiresAt().isAfter(Instant.now()) || !hash(manifest).equals(attestation.manifestHash())) {
-                throw rejected();
-            }
+                    || !hasTrustedPublicKey()) throw rejected("trustConfiguration");
+            if (attestation == null) throw rejected("report");
+            if (!Objects.equals(attestation.projectId(), projectId)) throw rejected("projectId");
+            if (attestation.configurationVersion() != version) throw rejected("configurationVersion");
+            if (!Objects.equals(attestation.nonce(), nonce)) throw rejected("nonce");
+            if (!Objects.equals(attestation.runnerId(), properties.getRunnerId())) throw rejected("runnerId");
+            if (!Objects.equals(attestation.imageDigest(), properties.getImageDigest())) throw rejected("imageDigest");
+            if (!Objects.equals(attestation.keyId(), properties.getKeyId())) throw rejected("keyId");
+            if (attestation.verifiedAt() == null || attestation.verifiedAt().isAfter(Instant.now().plusSeconds(60)))
+                throw rejected("verifiedAt");
+            if (attestation.expiresAt() == null || !attestation.expiresAt().isAfter(Instant.now()))
+                throw rejected("expiresAt");
+            if (!hash(manifest).equals(attestation.manifestHash())) throw rejected("manifestHash");
             RunnerCertification unsigned = new RunnerCertification(attestation.projectId(), attestation.configurationVersion(),
                     attestation.manifestHash(), attestation.runnerId(), attestation.verifierVersion(),
                     attestation.imageDigest(), attestation.verifiedAt(), attestation.expiresAt(), attestation.nonce(),
@@ -54,13 +56,13 @@ public class CertificationVerifier {
             signature.initVerify(key);
             signature.update(bytes(unsigned));
             if (blank(attestation.signature()) || !signature.verify(Base64.getDecoder().decode(attestation.signature()))) {
-                throw rejected();
+                throw rejected("signature");
             }
             verifyReportMatchesManifest(attestation, manifest);
         } catch (CertificationRejected exception) {
             throw exception;
         } catch (Exception exception) {
-            throw rejected();
+            throw rejected("cryptographicVerification");
         }
     }
 
@@ -73,27 +75,29 @@ public class CertificationVerifier {
 
     private void verifyReportMatchesManifest(RunnerCertification attestation, Object manifest) {
         if (!(manifest instanceof Map<?, ?> map) || !(map.get("resources") instanceof List<?> resources)
-                || !(map.get("keywords") instanceof List<?> keywords) || attestation.resources() == null
-                || attestation.keywords() == null || attestation.resources().size() != resources.size()
-                || attestation.keywords().size() != keywords.size()) throw rejected();
+                || !(map.get("keywords") instanceof List<?> keywords)) throw rejected("manifestStructure");
+        if (attestation.resources() == null || attestation.resources().size() != resources.size())
+            throw rejected("resources");
+        if (attestation.keywords() == null || attestation.keywords().size() != keywords.size())
+            throw rejected("keywords");
         for (int index = 0; index < resources.size(); index++) {
             if (!(resources.get(index) instanceof Map<?, ?> expected) || !(expected.get("relativePath") instanceof String path)
                     || !Objects.equals(path, attestation.resources().get(index).relativePath())
-                    || blank(attestation.resources().get(index).sha256())) throw rejected();
+                    || blank(attestation.resources().get(index).sha256())) throw rejected("resources");
         }
         for (int index = 0; index < keywords.size(); index++) {
             if (!(keywords.get(index) instanceof Map<?, ?> expected) || !(expected.get("name") instanceof String name)
                     || !(expected.get("arguments") instanceof List<?> arguments)
                     || !Objects.equals(name, attestation.keywords().get(index).name())
                     || !attestation.keywords().get(index).found()
-                    || !argumentNames(arguments).equals(attestation.keywords().get(index).arguments())) throw rejected();
+                    || !argumentNames(arguments).equals(attestation.keywords().get(index).arguments())) throw rejected("keywords");
         }
     }
 
     private List<String> argumentNames(List<?> arguments) {
         try { return arguments.stream().map(argument -> (Map<?, ?>) argument)
                 .map(argument -> (String) argument.get("name")).toList(); }
-        catch (RuntimeException exception) { throw rejected(); }
+        catch (RuntimeException exception) { throw rejected("keywordArguments"); }
     }
 
     private boolean blank(String value) { return value == null || value.isBlank(); }
@@ -106,6 +110,12 @@ public class CertificationVerifier {
         try { return canonical.writeValueAsBytes(value); }
         catch (Exception exception) { throw new IllegalStateException(exception); }
     }
-    private CertificationRejected rejected() { return new CertificationRejected(); }
-    public static class CertificationRejected extends RuntimeException { }
+    private CertificationRejected rejected(String control) { return new CertificationRejected(control); }
+    public static class CertificationRejected extends RuntimeException {
+        private final String control;
+
+        public CertificationRejected() { this("unspecified"); }
+        private CertificationRejected(String control) { this.control = control; }
+        public String control() { return control; }
+    }
 }

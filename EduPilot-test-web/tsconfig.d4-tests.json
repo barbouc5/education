@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.d3-tests.json",
+  "include": ["src/app/features/scenario-workbench/**/*.ts", "src/app/features/scenario-library/**/*.ts"]
+}

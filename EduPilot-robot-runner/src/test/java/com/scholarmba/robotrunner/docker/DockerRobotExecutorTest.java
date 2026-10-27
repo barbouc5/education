@@ -91,4 +91,33 @@ class DockerRobotExecutorTest {
                 .contains("--outputdir", "/results-root/" + id)
                 .doesNotContain("/var/run/docker.sock");
     }
+
+    @Test
+    void verifiedCommandUsesOnlyStdinTmpfsAndResultsMount() {
+        RobotRunnerProperties properties = new RobotRunnerProperties();
+        properties.setImage("edupilot-robot-framework:verified");
+        properties.setDockerNetwork("isolated-network");
+        DockerRobotExecutor executor = new DockerRobotExecutor(properties);
+        var id = java.util.UUID.randomUUID();
+
+        List<String> command = executor.verifiedDockerRunCommand(id, "verified-container", "http://web", Path.of("/results/id"));
+
+        assertThat(command).contains("-i", "--read-only", "--cap-drop", "ALL", "no-new-privileges",
+                        "--entrypoint", "python3")
+                .anyMatch(value -> value.startsWith("/execution:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700,size="))
+                .anyMatch(value -> value.contains("target=/results"));
+        assertThat(command).noneMatch(value -> value.contains("target=/tests/specs") || value.contains("target=/tests/resources"));
+        assertThat(command).doesNotContain("bash", "sh", "--privileged", "/var/run/docker.sock");
+    }
+
+    @Test
+    void verifiedVolumeMountExposesOnlyThisExecutionSubdirectory() {
+        RobotRunnerProperties properties = new RobotRunnerProperties();
+        properties.setResultsVolume("isolated-results");
+        var id = java.util.UUID.randomUUID();
+        var command = new DockerRobotExecutor(properties).verifiedDockerRunCommand(id, "verified", "http://web", Path.of("/results").resolve(id.toString()));
+        assertThat(command).contains("type=volume,source=isolated-results,target=/results,volume-subpath=" + id,
+                "OUTPUT_DIR=/results");
+        assertThat(command).noneMatch(value -> value.contains("target=/results-root"));
+    }
 }

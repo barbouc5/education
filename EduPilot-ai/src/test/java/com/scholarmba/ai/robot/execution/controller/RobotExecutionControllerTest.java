@@ -55,7 +55,7 @@ class RobotExecutionControllerTest {
     void startsExecutionWithHttp202AndGetsItsStatus() throws Exception {
         UUID id = UUID.randomUUID();
         RobotExecutionResponse response = response(id, RobotExecutionStatus.QUEUED);
-        when(service.start("demo.robot", "http://web")).thenReturn(response);
+        when(service.start(null, "demo.robot", "http://web")).thenReturn(response);
         when(service.get(id)).thenReturn(response);
 
         mockMvc.perform(post("/api/robot-executions")
@@ -101,7 +101,7 @@ class RobotExecutionControllerTest {
 
     @Test
     void neverExposesRunnerExceptionDetails() throws Exception {
-        when(service.start("demo.robot", "http://web"))
+        when(service.start(null, "demo.robot", "http://web"))
                 .thenThrow(new RobotRunnerUnavailableException("token=secret et url interne"));
 
         mockMvc.perform(post("/api/robot-executions")

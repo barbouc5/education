@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.scholarmba.ai.project.service.TestProjectService;
 import com.scholarmba.ai.robot.execution.client.RobotRunnerClient;
 import com.scholarmba.ai.robot.execution.dto.RobotExecutionResponse;
+import com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionSpec;
 import com.scholarmba.ai.robot.execution.model.RobotReport;
 import com.scholarmba.ai.robot.execution.model.RobotReportType;
 import com.scholarmba.ai.robot.execution.model.RobotRunnerUnavailableException;
@@ -38,6 +39,117 @@ class VersionedRobotExecutionServiceTest {
     private static final UUID EXECUTION = UUID.randomUUID(), RUNNER_EXECUTION = UUID.randomUUID();
     private static final Instant QUEUED = Instant.parse("2026-10-17T12:00:00Z");
     private static final Instant STARTED = QUEUED.plusSeconds(1), FINISHED = QUEUED.plusSeconds(2);
+
+    @Test void scenarioExecutionListChecksProjectScenarioLinkBeforeQueryingExecutions() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        when(repository.findScenario(PROJECT, SCENARIO)).thenReturn(Optional.empty());
+        var service = new VersionedRobotExecutionService(repository, mock(TestProjectService.class),
+                mock(RobotRunnerClient.class), mock(RobotSuitePublisher.class));
+
+        assertThatThrownBy(() -> service.list(PROJECT, SCENARIO))
+                .isInstanceOf(RobotScenarioManagementException.class)
+                .hasMessageContaining("Scénario introuvable");
+        verify(repository, never()).listExecutions(PROJECT, SCENARIO);
+    }
+
+    @Test void reportContentIsNotFetchedWhenExecutionDoesNotBelongToRequestedProject() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        when(repository.findExecution(PROJECT, EXECUTION)).thenReturn(Optional.empty());
+        var service = new VersionedRobotExecutionService(repository, mock(TestProjectService.class), runner,
+                mock(RobotSuitePublisher.class));
+
+        assertThatThrownBy(() -> service.report(PROJECT, EXECUTION, RobotReportType.REPORT))
+                .isInstanceOf(RobotScenarioManagementException.class)
+                .hasMessageContaining("Exécution introuvable");
+        verify(runner, never()).report(any(), any());
+    }
+
+    @Test void runnerRestartWithoutTrustedResultBecomesUnknownAndUnknownRemainsTerminal() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var queued = execution(RobotExecutionStatus.QUEUED);
+        var unknown = execution(RobotExecutionStatus.UNKNOWN);
+        when(repository.findExecution(PROJECT, EXECUTION)).thenReturn(Optional.of(queued));
+        when(runner.get(RUNNER_EXECUTION)).thenThrow(new com.scholarmba.ai.robot.execution.model.RobotExecutionNotFoundException());
+        when(repository.markUnknown(eq(PROJECT), eq(EXECUTION), anyString(), any())).thenReturn(Optional.of(unknown));
+        var service = new VersionedRobotExecutionService(repository, mock(TestProjectService.class), runner, mock(RobotSuitePublisher.class));
+        assertThat(service.refresh(PROJECT, EXECUTION).status()).isEqualTo(RobotExecutionStatus.UNKNOWN);
+        when(repository.findExecution(PROJECT, EXECUTION)).thenReturn(Optional.of(unknown));
+        clearInvocations(runner);
+        assertThat(service.refresh(PROJECT, EXECUTION)).isEqualTo(unknown);
+        verifyNoInteractions(runner);
+    }
+
+    @Test void deterministicPublishedVersionUsesVerifiedRunnerContract() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var storage = mock(RobotSuitePublisher.class);
+        var gate = mock(ScenarioExecutionAdmissionService.class);
+        var projects = mock(TestProjectService.class);
+        var context = mock(TestProjectService.ProjectEnvironmentContext.class);
+        var environment = mock(com.scholarmba.ai.project.model.TestEnvironment.class);
+        UUID environmentId = UUID.randomUUID(), claimId = UUID.randomUUID();
+        var claim = new StoredRobotExecution(claimId, VERSION, PROJECT, environmentId, null,
+                RobotExecutionStatus.STARTING, QUEUED, null, null, null, null, QUEUED, QUEUED);
+        var bound = new StoredRobotExecution(claimId, VERSION, PROJECT, environmentId, claimId,
+                RobotExecutionStatus.QUEUED, QUEUED, null, null, null, null, QUEUED, QUEUED);
+        var admitted = new ScenarioExecutionAdmissionService.Admission("scenario.robot", "a".repeat(64), 42,
+                List.of(new VerifiedRobotExecutionSpec.ResourceExpectation("common.robot", "b".repeat(64))),
+                "sha256:" + "f".repeat(64));
+        when(repository.findVersionById(PROJECT, VERSION)).thenReturn(Optional.of(version(RobotScenarioVersionPublicationStatus.PUBLISHED)));
+        when(repository.hasDeterministicProvenance(PROJECT, VERSION)).thenReturn(true);
+        when(gate.admit(PROJECT, SCENARIO, VERSION)).thenReturn(admitted);
+        when(projects.resolveContext(PROJECT, environmentId, true)).thenReturn(context);
+        when(context.environment()).thenReturn(environment); when(environment.runnerBaseUrl()).thenReturn("http://web");
+        when(repository.claimExecution(any(), eq(VERSION), eq(PROJECT), eq(environmentId), eq("key"), any())).thenReturn(claim);
+        when(runner.startVerified(any())).thenReturn(new RobotExecutionResponse(claimId, "scenario.robot",
+                com.scholarmba.ai.robot.execution.model.RobotExecutionStatus.QUEUED, QUEUED, null, null, null, "queued"));
+        when(repository.bindRunnerExecution(PROJECT, claimId, claimId)).thenReturn(Optional.of(bound));
+        var service = new VersionedRobotExecutionService(repository, projects, runner, storage, gate);
+
+        assertThat(service.start(PROJECT, SCENARIO, VERSION, environmentId, "key")).isEqualTo(bound);
+        var specification = org.mockito.ArgumentCaptor.forClass(VerifiedRobotExecutionSpec.class);
+        verify(runner).startVerified(specification.capture());
+        assertThat(specification.getValue().authorizationId()).isEqualTo(claimId);
+        assertThat(specification.getValue().suiteSha256()).isEqualTo("a".repeat(64));
+        verify(runner, never()).start(anyString(), anyString());
+    }
+
+    @Test void rejectedAdmissionNeverCallsRunner() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var projects = mock(TestProjectService.class);
+        var gate = mock(ScenarioExecutionAdmissionService.class);
+        UUID environmentId = UUID.randomUUID();
+        when(repository.findVersionById(PROJECT, VERSION)).thenReturn(Optional.of(version(RobotScenarioVersionPublicationStatus.PUBLISHED)));
+        when(repository.hasDeterministicProvenance(PROJECT, VERSION)).thenReturn(true);
+        when(gate.admit(PROJECT, SCENARIO, VERSION)).thenThrow(new com.scholarmba.ai.robot.preview.PreviewException(
+                409, "SOURCE_PREPARATION_INTEGRITY_INVALID"));
+        var service = new VersionedRobotExecutionService(repository, projects, runner, mock(RobotSuitePublisher.class), gate);
+
+        assertThatThrownBy(() -> service.start(PROJECT, SCENARIO, VERSION, environmentId, "key"))
+                .isInstanceOf(com.scholarmba.ai.robot.preview.PreviewException.class)
+                .hasMessage("SOURCE_PREPARATION_INTEGRITY_INVALID");
+        verifyNoInteractions(runner, projects);
+    }
+
+    @Test void refusesRunnerReportThatNoLongerMatchesPersistedIntegrityMetadata() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var execution = execution(RobotExecutionStatus.PASSED);
+        when(repository.findExecution(PROJECT, EXECUTION)).thenReturn(Optional.of(execution));
+        when(runner.report(RUNNER_EXECUTION, RobotReportType.REPORT)).thenReturn(report(RobotReportType.REPORT));
+        when(repository.findReport(EXECUTION, RobotExecutionReportType.REPORT_HTML)).thenReturn(Optional.of(
+                new StoredRobotExecutionReport(UUID.randomUUID(), EXECUTION, RobotExecutionReportType.REPORT_HTML,
+                        "executions/runner/report.html", "0".repeat(64), 999, QUEUED)));
+        var service = new VersionedRobotExecutionService(repository, mock(TestProjectService.class), runner,
+                mock(RobotSuitePublisher.class));
+
+        assertThatThrownBy(() -> service.report(PROJECT, EXECUTION, RobotReportType.REPORT))
+                .isInstanceOfSatisfying(RobotScenarioManagementException.class,
+                        error -> assertThat(error.code()).isEqualTo("EXECUTION_REPORT_INTEGRITY_INVALID"));
+    }
 
     @Test void rejectsDraftAndNeverCallsRunner() {
         var repository = mock(RobotScenarioPersistenceRepository.class); var runner = mock(RobotRunnerClient.class); var publisher = mock(RobotSuitePublisher.class);
@@ -94,6 +206,29 @@ class VersionedRobotExecutionServiceTest {
         assertThat(service.start(PROJECT, SCENARIO, VERSION, environment, "same-key")).isEqualTo(existing);
 
         verify(runner, never()).start(anyString(), anyString());
+    }
+
+    @Test void idempotentRetryOfUnknownExecutionNeverCallsRunnerAgain() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var publisher = mock(RobotSuitePublisher.class);
+        UUID environment = UUID.randomUUID();
+        StoredRobotExecution unknown = new StoredRobotExecution(EXECUTION, VERSION, PROJECT, environment,
+                EXECUTION, RobotExecutionStatus.UNKNOWN, QUEUED, null, FINISHED, null,
+                "Démarrage Runner ambigu ou indisponible", QUEUED, FINISHED);
+        when(repository.findVersionById(PROJECT, VERSION))
+                .thenReturn(Optional.of(version(RobotScenarioVersionPublicationStatus.PUBLISHED)));
+        when(publisher.matchesPublishedContent(anyString(), anyString())).thenReturn(true);
+        when(repository.claimExecution(any(), eq(VERSION), eq(PROJECT), eq(environment), eq("same-key"), any()))
+                .thenThrow(new DuplicateKeyException("duplicate key"));
+        when(repository.findByIdempotencyKey(PROJECT, "same-key")).thenReturn(Optional.of(unknown));
+        var service = new VersionedRobotExecutionService(repository, mock(TestProjectService.class), runner, publisher);
+
+        assertThat(service.start(PROJECT, SCENARIO, VERSION, environment, "same-key")).isEqualTo(unknown);
+
+        verify(repository).findByIdempotencyKey(PROJECT, "same-key");
+        verify(runner, never()).start(anyString(), anyString());
+        verify(runner, never()).startVerified(any());
     }
 
     @Test void terminalRefreshPersistsAllThreeReportMetadataWithCorrectTypesAndPaths() {

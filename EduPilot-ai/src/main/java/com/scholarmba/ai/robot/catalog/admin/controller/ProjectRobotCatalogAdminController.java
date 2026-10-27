@@ -1,6 +1,7 @@
 package com.scholarmba.ai.robot.catalog.admin.controller;
 
 import com.scholarmba.ai.robot.catalog.admin.dto.CatalogValidationResponse;
+import com.scholarmba.ai.robot.catalog.admin.dto.CatalogEligibilityResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.ProjectRobotCatalogAdminResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.RobotKeywordAdminResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.RobotResourceAdminResponse;
@@ -16,8 +17,12 @@ import com.scholarmba.ai.robot.catalog.admin.service.ProjectRobotCatalogAdminRea
 import com.scholarmba.ai.robot.catalog.admin.service.ProjectRobotCatalogValidationService;
 import com.scholarmba.ai.robot.catalog.certification.RobotCatalogCertificationService;
 import com.scholarmba.ai.robot.catalog.certification.RobotCatalogPhysicalProofService;
+import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogService;
+import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogSnapshot;
+import com.scholarmba.ai.robot.exception.ProjectRobotCatalogUnavailableException;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -40,16 +45,19 @@ public class ProjectRobotCatalogAdminController {
     private final ProjectRobotCatalogAdminService adminService;
     private final RobotCatalogCertificationService certificationService;
     private final RobotCatalogPhysicalProofService physicalProofService;
+    private final ProjectRobotCatalogService generationCatalog;
 
     public ProjectRobotCatalogAdminController(ProjectRobotCatalogAdminReadService readService,
                                               ProjectRobotCatalogValidationService validationService,
                                               ProjectRobotCatalogAdminService adminService, RobotCatalogCertificationService certificationService,
-                                              RobotCatalogPhysicalProofService physicalProofService) {
+                                              RobotCatalogPhysicalProofService physicalProofService,
+                                              ProjectRobotCatalogService generationCatalog) {
         this.readService = readService;
         this.validationService = validationService;
         this.adminService = adminService;
         this.certificationService = certificationService;
         this.physicalProofService = physicalProofService;
+        this.generationCatalog = generationCatalog;
     }
 
     @GetMapping({"", "/"})
@@ -60,6 +68,21 @@ public class ProjectRobotCatalogAdminController {
     @GetMapping("/validation")
     public CatalogValidationResponse validation(@PathVariable UUID projectId) {
         return validationService.validate(projectId);
+    }
+
+    /** Returns 200 for ELIGIBLE and 409 with the persisted eligibility status for a blocked catalog. */
+    @GetMapping("/eligibility")
+    public ResponseEntity<CatalogEligibilityResponse> eligibility(@PathVariable UUID projectId) {
+        try {
+            ProjectRobotCatalogSnapshot snapshot = generationCatalog.loadRequiredForGeneration(projectId);
+            return ResponseEntity.ok(new CatalogEligibilityResponse(projectId, snapshot.configurationVersion(), true,
+                    "ELIGIBLE", "Catalogue certifie eligible"));
+        } catch (ProjectRobotCatalogUnavailableException unavailable) {
+            String status = unavailable.catalogEligibilityStatus() == null
+                    ? "CATALOG_CONFIGURATION_INVALID" : unavailable.catalogEligibilityStatus();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new CatalogEligibilityResponse(projectId,
+                    unavailable.configurationVersion(), false, status, unavailable.getMessage()));
+        }
     }
 
     @GetMapping("/approved-resources")

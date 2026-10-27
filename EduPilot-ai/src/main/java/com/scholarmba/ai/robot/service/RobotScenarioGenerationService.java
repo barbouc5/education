@@ -39,7 +39,7 @@ public class RobotScenarioGenerationService {
     private final RobotPlanParser planParser;
     private final RobotPlanValidator planValidator;
     private final RobotFileGenerator fileGenerator;
-    private final RobotSuitePublisher suitePublisher;
+    private final RobotSuiteStorage suiteStorage;
     private final ProjectRobotCatalogService catalogService;
 
     public RobotScenarioGenerationService(
@@ -48,7 +48,7 @@ public class RobotScenarioGenerationService {
             RobotPlanParser planParser,
             RobotPlanValidator planValidator,
             RobotFileGenerator fileGenerator,
-            RobotSuitePublisher suitePublisher,
+            RobotSuiteStorage suiteStorage,
             ProjectRobotCatalogService catalogService
     ) {
         this.ollamaClient = ollamaClient;
@@ -56,7 +56,7 @@ public class RobotScenarioGenerationService {
         this.planParser = planParser;
         this.planValidator = planValidator;
         this.fileGenerator = fileGenerator;
-        this.suitePublisher = suitePublisher;
+        this.suiteStorage = suiteStorage;
         this.catalogService = catalogService;
     }
 
@@ -153,10 +153,10 @@ public class RobotScenarioGenerationService {
 
     private RobotScenarioGenerationResult generateAndPublish(RobotPlan plan, ProjectRobotCatalogSnapshot catalog) {
         GeneratedRobotScenario generated = fileGenerator.generate(plan, catalog);
-        PublishedRobotSuite published = suitePublisher.publish(generated);
+        PublishedRobotSuite published = suiteStorage.publish(generated);
         return new RobotScenarioGenerationResult(
                 plan,
-                published.fileName(),
+                published.artifactReference(),
                 generated.robotSource(),
                 true,
                 catalog.configurationVersion()

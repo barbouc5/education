@@ -11,7 +11,7 @@ import com.scholarmba.ai.robot.model.RobotPlan;
 import com.scholarmba.ai.robot.scenario.persistence.*;
 import com.scholarmba.ai.robot.service.RobotFileGenerator;
 import com.scholarmba.ai.robot.service.RobotPlanParser;
-import com.scholarmba.ai.robot.service.RobotSuitePublisher;
+import com.scholarmba.ai.robot.service.RobotSuiteStorage;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,14 +30,20 @@ public class RobotScenarioManagementService {
     private final ProjectRobotCatalogService catalogs;
     private final RobotPlanParser plans;
     private final RobotFileGenerator files;
-    private final RobotSuitePublisher publisher;
+    private final RobotSuiteStorage storage;
     private final ObjectMapper json;
+    private com.scholarmba.ai.robot.scenario.publication.ScenarioPublicationService deterministicPublication;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setDeterministicPublication(com.scholarmba.ai.robot.scenario.publication.ScenarioPublicationService service) {
+        this.deterministicPublication = service;
+    }
 
     public RobotScenarioManagementService(RobotScenarioPersistenceRepository scenarios, TestProjectRepository projects,
                                           ProjectRobotCatalogService catalogs, RobotPlanParser plans,
-                                          RobotFileGenerator files, RobotSuitePublisher publisher, ObjectMapper json) {
+                                          RobotFileGenerator files, RobotSuiteStorage storage, ObjectMapper json) {
         this.scenarios = scenarios; this.projects = projects; this.catalogs = catalogs; this.plans = plans;
-        this.files = files; this.publisher = publisher; this.json = json;
+        this.files = files; this.storage = storage; this.json = json;
     }
 
     @Transactional
@@ -88,10 +94,16 @@ public class RobotScenarioManagementService {
         return createVersionInternal(scenario, base, description, planJson, catalog);
     }
 
-    /** No database transaction surrounds volume I/O. An orphaned suite is safe; a published row is never false. */
+    /** No database transaction surrounds storage I/O. An orphaned suite is safe; a published row is never false. */
     public StoredRobotScenarioVersion publish(UUID projectId, UUID scenarioId, UUID versionId) {
+        if (scenarios.hasDeterministicProvenance(projectId, versionId)) {
+            if (deterministicPublication == null) throw new IllegalStateException("Service de publication non configure");
+            return deterministicPublication.publish(projectId, scenarioId, versionId);
+        }
         StoredRobotScenarioVersion stored = version(projectId, scenarioId, versionId);
         if (stored.publicationStatus() == RobotScenarioVersionPublicationStatus.PUBLISHED) return stored;
+        if (stored.robotSource() == null || stored.robotSourceSha256() == null)
+            throw error("SCENARIO_DRAFT_SOURCE_NOT_GENERATED", "La publication de ce DRAFT sans source Robot n'est pas disponible");
         ProjectRobotCatalogSnapshot catalog = catalogs.loadRequiredForGeneration(projectId);
         if (stored.catalogConfigurationVersion() != catalog.configurationVersion()) {
             throw error("SCENARIO_CATALOG_VERSION_STALE", "Le catalogue a changé depuis la création de la version");
@@ -103,8 +115,8 @@ public class RobotScenarioManagementService {
         }
         String opaqueName = "scenario-" + stored.id().toString().replace("-", "") + ".robot";
         try {
-            var published = publisher.publish(new GeneratedRobotScenario(opaqueName, stored.robotSource()));
-            return scenarios.markPublished(projectId, versionId, published.fileName(), Instant.now())
+            var published = storage.publish(new GeneratedRobotScenario(opaqueName, stored.robotSource()));
+            return scenarios.markPublished(projectId, versionId, published.artifactReference(), Instant.now())
                     .orElseThrow(() -> error("SCENARIO_PUBLICATION_CONFLICT", "La version a été publiée concurremment"));
         } catch (RobotScenarioManagementException exception) {
             throw exception;

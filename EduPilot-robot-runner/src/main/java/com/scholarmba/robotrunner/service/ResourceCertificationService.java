@@ -34,7 +34,8 @@ public class ResourceCertificationService {
         ResourceVerificationReport report = verification.verify(request.manifest());
         if (!report.valid()) return new ResourceCertificationResponse(report, null);
         if ("unconfigured".equals(properties.getImageDigest()))
-            throw new ResourceVerificationUnavailableException("Digest de l'image Robot non configure");
+            throw new ResourceVerificationUnavailableException("attestation", "image_digest_unconfigured",
+                    "Certified Robot image digest is not configured");
         Instant verifiedAt = Instant.now();
         ResourceCertificationAttestation unsigned = new ResourceCertificationAttestation(request.projectId(), request.configurationVersion(),
                 sha256(bytes(request.manifest())), properties.getRunnerId(), properties.getVerifierVersion(),
@@ -48,13 +49,17 @@ public class ResourceCertificationService {
         try {
             byte[] encoded = signingPrivateKey();
             if (encoded == null)
-                throw new ResourceVerificationUnavailableException("Cle de signature Runner absente");
+                throw new ResourceVerificationUnavailableException("attestation_signing", "signing_key_missing",
+                        "Runner signing key is not configured");
             PrivateKey key = KeyFactory.getInstance("Ed25519").generatePrivate(new PKCS8EncodedKeySpec(
                     encoded));
             Signature signature = Signature.getInstance("Ed25519"); signature.initSign(key); signature.update(payload);
             return Base64.getEncoder().encodeToString(signature.sign());
         } catch (ResourceVerificationUnavailableException exception) { throw exception;
-        } catch (Exception exception) { throw new ResourceVerificationUnavailableException("Cle de signature Runner invalide"); }
+        } catch (Exception exception) {
+            throw new ResourceVerificationUnavailableException("attestation_signing", "signing_key_invalid",
+                    "Runner signing key cannot be loaded or used", exception, null);
+        }
     }
     private byte[] signingPrivateKey() throws Exception {
         if (properties.getSigningPrivateKeyFile() != null) return Files.readAllBytes(properties.getSigningPrivateKeyFile());
@@ -62,7 +67,8 @@ public class ResourceCertificationService {
         return Base64.getDecoder().decode(properties.getSigningPrivateKey());
     }
     private byte[] bytes(Object value) { try { return canonical.writeValueAsBytes(value); }
-        catch (Exception exception) { throw new ResourceVerificationUnavailableException("Attestation non serialisable", exception); } }
+        catch (Exception exception) { throw new ResourceVerificationUnavailableException("attestation_serialization",
+                "attestation_serialization_failed", "Runner attestation cannot be serialized", exception, null); } }
     private String sha256(byte[] data) { try { return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(data)); }
         catch (Exception exception) { throw new IllegalStateException(exception); } }
 }

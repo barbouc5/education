@@ -37,7 +37,8 @@ Les tests utilisent une abstraction de l'exécuteur et ne nécessitent pas Docke
 | `ROBOT_RUNNER_TOKEN` | aucune | Jeton obligatoire de l'en-tête `X-Runner-Token` |
 | `ROBOT_RUNNER_BIND_ADDRESS` | `127.0.0.1` | Adresse d'écoute |
 | `ROBOT_RUNNER_PORT` | `8090` | Port HTTP |
-| `ROBOT_RUNNER_IMAGE` | `edupilot-robot-runner:18.9.1` | Image Robot autorisée |
+| `ROBOT_RUNNER_IMAGE` | `edupilot-robot-framework@sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f` | Image Robot autorisée, épinglée par digest |
+| `ROBOT_RUNNER_IMAGE_DIGEST` | `sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f` | Digest V4 signé dans l'attestation et exigé à l'exécution |
 | `ROBOT_E2E_DIRECTORY` | `../EduPilot-web/e2e` | Racine contenant `tests` et `resources` |
 | `ROBOT_RESULTS_DIRECTORY` | `./robot-results` | Racine des résultats par identifiant |
 | `ROBOT_SUITES_VOLUME` | vide | Volume Docker nommé des suites en mode Compose |
@@ -50,6 +51,24 @@ Les tests utilisent une abstraction de l'exécuteur et ne nécessitent pas Docke
 | `ROBOT_TIMEOUT` | `5m` | Durée maximale d'une exécution |
 | `ROBOT_MAX_CONCURRENT_EXECUTIONS` | `2` | Nombre maximal d'exécutions simultanées |
 | `ROBOT_MAX_LOG_BYTES` | `262144` | Plafond des sorties Docker lues en mémoire |
+
+## Système de fichiers et déploiement
+
+L'image runtime utilise Eclipse Temurin 21 sur Ubuntu/glibc. Au démarrage, le Runner
+vérifie que les racines montées `/robot/e2e/tests` et `/robot/e2e/resources`
+fournissent `SecureDirectoryStream`; il refuse de démarrer si cette capacité est
+absente ou si les racines ne sont pas accessibles. La capture continue d'utiliser
+des ouvertures relatives sans suivi des liens, les empreintes SHA-256 et les
+contrôles de changement de fichier.
+
+Docker Compose conserve les volumes nommés et le socket Docker requis par le Runner.
+Le changement de base ne rend pas ce montage rootless. En Kubernetes/OpenShift, le
+volume doit être lisible et compatible avec `SecureDirectoryStream`; les permissions
+du PVC et du secret de signature doivent aussi correspondre à l'UID/GID du pod. Un
+déploiement OpenShift avec SCC restreint ne peut pas utiliser le socket Docker hôte
+par défaut : il nécessite une architecture d'exécution autorisée par la plateforme.
+En l'absence d'un manifeste Runner Kubernetes/OpenShift dans ce dépôt, ces conditions
+ne constituent pas une validation de déploiement sur ces plateformes.
 
 Exemple de démarrage local sous Windows PowerShell :
 

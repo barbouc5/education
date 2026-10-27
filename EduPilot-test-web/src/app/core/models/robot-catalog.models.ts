@@ -58,6 +58,14 @@ export interface ProjectRobotCatalog {
   keywords: RobotKeywordAdmin[];
 }
 
+export interface RobotCatalogEligibility {
+  projectId: string;
+  configurationVersion: number | null;
+  eligible: boolean;
+  status: string;
+  message: string;
+}
+
 export interface CatalogValidationIssue {
   severity: 'ERROR' | 'WARNING';
   code: string;
@@ -84,6 +92,18 @@ export interface CatalogMutationResponse {
 export interface CatalogValidationMutationResponse {
   catalog: CatalogMutationResponse;
   validation: CatalogValidation;
+}
+
+export interface LocalCatalogPreparationResponse {
+  projectId: string;
+  configurationVersion: number;
+  status: 'READY' | 'BLOCKED';
+  alreadyReady: boolean;
+  steps: { name: string; status: string; message: string }[];
+  blockedCode: string | null;
+  blockedMessage: string | null;
+  validation: CatalogValidation;
+  catalog: ProjectRobotCatalog;
 }
 
 export interface RobotKeywordPayload {

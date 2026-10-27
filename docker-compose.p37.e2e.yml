@@ -1,0 +1,98 @@
+# Isolated P3.7 E2E overlay for docker-compose.integration.yml.
+# See docs/p37.1-e2e-bench.md before starting any service.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - it_postgres:/var/lib/postgresql/data
+
+  ai:
+    image: edupilot-p37-ai:local
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:18083:8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      # Required external, persistent design-proof key; independent of V4 Ed25519.
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/p37-design/
+      DETERMINISTIC_PREVIEW_INTEGRITY_KEY_ID: p37-design-hmac-v1
+      EDUPILOT_SECURITY_LOCAL_MOCK_ENABLED: "true"
+      EDUPILOT_SECURITY_LOCAL_MOCK_ACTOR_ID: 00000000-0000-0000-0000-000000000002
+      EDUPILOT_SECURITY_LOCAL_MOCK_PROJECTS: 00000000-0000-0000-0000-000000000001
+      EDUPILOT_SECURITY_LOCAL_MOCK_PERMISSIONS: PROJECT_ACCESS,CREATE_DRAFT,VALIDATE_SCENARIO
+      EDUPILOT_LOCAL_CATALOG_PREPARATION_ENABLED: "true"
+      EDUPILOT_LOCAL_CATALOG_PREPARATION_DEMO_PROJECT_ID: 00000000-0000-0000-0000-000000000001
+      EDUPILOT_ADMIN_TOKEN: ${IT_EDUPILOT_ADMIN_TOKEN:?set IT_EDUPILOT_ADMIN_TOKEN in integration/.env.integration}
+      OLLAMA_API_URL: http://p37-egress-sentinel:11434/api/generate
+      ROBOT_RUNNER_URL: ${P37_ROBOT_RUNNER_URL:-http://p37-egress-sentinel:8090}
+      ROBOT_DOCKER_NETWORK: edupilot-p37-network
+    volumes:
+      - it_suites:/robot-suites
+      - type: bind
+        source: ${P37_DESIGN_HMAC_DIRECTORY:?provision the external P3.7 HMAC directory and set P37_DESIGN_HMAC_DIRECTORY}
+        target: /run/secrets/p37-design
+        read_only: true
+        bind:
+          create_host_path: false
+
+  robot-runner:
+    depends_on: !reset []
+    profiles: [catalog-bootstrap]
+    ports: !override
+      - "127.0.0.1:18091:8090"
+    environment:
+      ROBOT_RUNNER_ID: edupilot-p37-catalog-bootstrap
+      ROBOT_DOCKER_NETWORK: edupilot-p37-network
+      ROBOT_SUITES_VOLUME: edupilot-p37-suites
+      ROBOT_RESOURCES_VOLUME: edupilot-p37-resources
+      ROBOT_RESULTS_VOLUME: edupilot-p37-results
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./EduPilot-web/e2e/tests:/seed/tests:ro
+      - ./EduPilot-web/e2e/resources:/seed/resources:ro
+      - it_suites:/robot/e2e/tests
+      - it_resources:/robot/e2e/resources
+      - it_results:/robot/results
+
+  test-web:
+    image: edupilot-p37-test-web:local
+    ports: !override
+      - "127.0.0.1:14301:80"
+
+  egress-sentinel:
+    image: nginx:alpine
+    volumes:
+      - ./integration/p37-egress-sentinel.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - it_network
+
+  robot-e2e:
+    image: marketsquare/robotframework-browser:18.9.1
+    working_dir: /tests/p37
+    environment:
+      BASE_URL: http://test-web
+      P37_E2E_ADMIN_TOKEN: ${IT_EDUPILOT_ADMIN_TOKEN:?set IT_EDUPILOT_ADMIN_TOKEN in integration/.env.integration}
+    volumes:
+      - ./EduPilot-test-web/e2e:/tests/p37:ro
+      - ./EduPilot-web/e2e/resources:/tests/resources:ro
+      - ./EduPilot-test-web/e2e/results/p37:/results
+    command: ["robot", "--version"]
+    networks:
+      - it_network
+
+volumes:
+  it_postgres:
+    name: edupilot-p37-postgres
+  it_suites:
+    name: edupilot-p37-suites
+  it_resources:
+    name: edupilot-p37-resources
+  it_results:
+    name: edupilot-p37-results
+
+networks:
+  it_network:
+    name: edupilot-p37-network

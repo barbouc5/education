@@ -3,6 +3,9 @@ package com.scholarmba.ai.robot.catalog.admin.controller;
 import com.scholarmba.ai.project.model.ProjectNotFoundException;
 import com.scholarmba.ai.robot.catalog.admin.dto.CatalogValidationIssueResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.CatalogValidationResponse;
+import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogService;
+import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogSnapshot;
+import com.scholarmba.ai.robot.exception.ProjectRobotCatalogUnavailableException;
 import com.scholarmba.ai.robot.catalog.admin.dto.ProjectRobotCatalogAdminResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.RobotKeywordAdminResponse;
 import com.scholarmba.ai.robot.catalog.admin.dto.RobotProfileAdminResponse;
@@ -45,12 +48,61 @@ class ProjectRobotCatalogAdminControllerTest {
     private final ProjectRobotCatalogAdminService admin = mock(ProjectRobotCatalogAdminService.class);
     private final RobotCatalogCertificationService certification = mock(RobotCatalogCertificationService.class);
     private final RobotCatalogPhysicalProofService physicalProof = mock(RobotCatalogPhysicalProofService.class);
+    private final ProjectRobotCatalogService generationCatalog = mock(ProjectRobotCatalogService.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        mvc = standaloneSetup(new ProjectRobotCatalogAdminController(reads, validation, admin, certification, physicalProof))
+        mvc = standaloneSetup(new ProjectRobotCatalogAdminController(reads, validation, admin, certification,
+                        physicalProof, generationCatalog))
                 .setControllerAdvice(new ProjectRobotCatalogAdminExceptionHandler()).build();
+    }
+
+    @Test
+    void eligibilityReturnsCurrentVersionWithoutInvokingMutationServices() throws Exception {
+        ProjectRobotCatalogSnapshot snapshot = mock(ProjectRobotCatalogSnapshot.class);
+        when(snapshot.configurationVersion()).thenReturn(16L);
+        when(generationCatalog.loadRequiredForGeneration(projectId)).thenReturn(snapshot);
+
+        mvc.perform(get("/api/test-projects/{projectId}/robot-catalog/eligibility", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.configurationVersion").value(16))
+                .andExpect(jsonPath("$.eligible").value(true))
+                .andExpect(jsonPath("$.status").value("ELIGIBLE"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+
+        verify(generationCatalog).loadRequiredForGeneration(projectId);
+        verifyNoInteractions(admin, certification, physicalProof);
+    }
+
+    @Test
+    void eligibilityReturnsConflictAndExactV4RefusalStatus() throws Exception {
+        when(generationCatalog.loadRequiredForGeneration(projectId)).thenThrow(
+                new ProjectRobotCatalogUnavailableException("La certification V4 est expirée",
+                        "CATALOG_CERTIFICATION_EXPIRED", 16L));
+
+        mvc.perform(get("/api/test-projects/{projectId}/robot-catalog/eligibility", projectId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.configurationVersion").value(16))
+                .andExpect(jsonPath("$.eligible").value(false))
+                .andExpect(jsonPath("$.status").value("CATALOG_CERTIFICATION_EXPIRED"))
+                .andExpect(jsonPath("$.message").value("La certification V4 est expirée"));
+    }
+
+    @Test
+    void eligibilityDoesNotConvertMissingProjectOrUnexpectedFailureToIneligible() throws Exception {
+        when(generationCatalog.loadRequiredForGeneration(projectId)).thenThrow(new ProjectNotFoundException());
+        mvc.perform(get("/api/test-projects/{projectId}/robot-catalog/eligibility", projectId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("PROJECT_NOT_FOUND"));
+
+        org.mockito.Mockito.doThrow(new IllegalStateException("database"))
+                .when(generationCatalog).loadRequiredForGeneration(projectId);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> mvc.perform(
+                        get("/api/test-projects/{projectId}/robot-catalog/eligibility", projectId)))
+                .hasRootCauseInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -190,7 +242,8 @@ class ProjectRobotCatalogAdminControllerTest {
 
     @Test
     void certificationEndpointRequiresTheExistingAdminMutationToken() throws Exception {
-        MockMvc protectedMvc = standaloneSetup(new ProjectRobotCatalogAdminController(reads, validation, admin, certification, physicalProof))
+        MockMvc protectedMvc = standaloneSetup(new ProjectRobotCatalogAdminController(reads, validation, admin,
+                        certification, physicalProof, generationCatalog))
                 .setControllerAdvice(new ProjectRobotCatalogAdminExceptionHandler())
                 .addFilter(new AdminMutationFilter("admin-test-token")).build();
         String endpoint = "/api/test-projects/{projectId}/robot-catalog/certify";

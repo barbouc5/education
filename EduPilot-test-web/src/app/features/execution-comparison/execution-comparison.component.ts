@@ -34,7 +34,7 @@ import {
       subtitle="Lecture seule : comparaison de faits persistés.">
     </app-page-header>
 
-    <p class="back"><a routerLink="/execution-history">← Retour à l’historique</a></p>
+    <p class="back"><a [routerLink]="returnRoute" [queryParams]="returnContext">← Retour au contexte précédent</a></p>
     <p class="error" role="alert" *ngIf="error">{{ error }}</p>
     <p class="loading" *ngIf="loading">Chargement de la comparaison…</p>
 
@@ -182,6 +182,8 @@ export class ExecutionComparisonComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(RobotExecutionHistoryService);
   private readonly destroy$ = new Subject<void>();
+  private comparisonGeneration = 0;
+  private requestedProjectId?: string;
 
   comparison?: RobotExecutionComparison;
   error = '';
@@ -191,10 +193,35 @@ export class ExecutionComparisonComponent implements OnDestroy {
   readonly detailRows = comparisonRows();
   readonly technical = technicalRows();
 
+  get returnContext(): Record<string, string> {
+    const query = this.route.snapshot?.queryParamMap;
+    const context: Record<string, string> = {};
+    if (!query) return context;
+    for (const key of ['projectId', 'scenarioId', 'versionId']) {
+      const value = query.get(key);
+      if (value) context[key] = value;
+    }
+    return context;
+  }
+  get returnRoute(): string { return this.returnContext['scenarioId'] ? '/scenarios' : '/execution-history'; }
+
   constructor() {
+    this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
+      this.requestedProjectId = params.get('projectId') ?? undefined;
+      this.selectLinkedProject();
+    });
+    this.context.projects$.pipe(takeUntil(this.destroy$)).subscribe(() => this.selectLinkedProject());
     combineLatest([this.context.project$, this.route.queryParamMap])
       .pipe(takeUntil(this.destroy$))
-      .subscribe(([project, params]) => this.loadComparison(project, params.get('left'), params.get('right')));
+      .subscribe(([project, params]) => {
+        if (this.requestedProjectId && project?.id !== this.requestedProjectId) {
+          ++this.comparisonGeneration; this.comparison = undefined; this.loading = false;
+          if (this.context.projects$.value.length && !this.context.projects$.value.some(item => item.id === this.requestedProjectId))
+            this.error = `Le projet demandé (${this.requestedProjectId}) est absent ou inaccessible.`;
+          return;
+        }
+        this.loadComparison(project, params.get('left'), params.get('right'));
+      });
   }
 
   sides(comparison: RobotExecutionComparison) {
@@ -235,18 +262,30 @@ export class ExecutionComparisonComponent implements OnDestroy {
     try { await navigator.clipboard.writeText(value); this.copied = true; } catch { this.copied = false; }
   }
   toggleTechnicalDetails(): void { this.technicalOpen = toggleTechnicalDetails(this.technicalOpen); this.copied = false; }
-  ngOnDestroy(): void { this.destroy$.next(); this.destroy$.complete(); }
+  ngOnDestroy(): void { ++this.comparisonGeneration; this.destroy$.next(); this.destroy$.complete(); }
 
   private loadComparison(project: { id: string } | undefined, left: string | null, right: string | null): void {
+    const generation = ++this.comparisonGeneration;
     this.comparison = undefined;
     this.error = '';
     this.technicalOpen = false;
     if (!project) { this.error = 'Sélectionnez un projet.'; return; }
     if (!left || !right) { this.error = 'Deux identifiants d’exécution sont requis.'; return; }
     this.loading = true;
-    this.api.compare(project.id, left, right).subscribe({
-      next: value => { this.comparison = value; this.loading = false; },
-      error: response => { this.loading = false; this.error = comparisonErrorMessage(response.status); }
+    this.api.compare(project.id, left, right).pipe(takeUntil(this.destroy$)).subscribe({
+      next: value => {
+        if (generation !== this.comparisonGeneration || project.id !== this.context.project$.value?.id) return;
+        this.comparison = value; this.loading = false;
+      },
+      error: response => { if (generation === this.comparisonGeneration) { this.loading = false; this.error = comparisonErrorMessage(response.status); } }
     });
+  }
+
+  private selectLinkedProject(): void {
+    const projectId = this.requestedProjectId;
+    if (!projectId || this.context.project$.value?.id === projectId) return;
+    const requested = this.context.projects$.value.find(item => item.id === projectId);
+    if (requested) this.context.selectProject(requested);
+    else if (this.context.projects$.value.length) this.context.selectProject(undefined);
   }
 }

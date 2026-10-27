@@ -7,6 +7,7 @@ import com.scholarmba.ai.robot.model.PublishedRobotSuite;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -21,8 +22,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/** Local-filesystem implementation of the technology-neutral Robot suite storage port. */
 @Service
-public class RobotSuitePublisher {
+public class RobotSuitePublisher implements RobotSuiteStorage {
 
     private static final Pattern SAFE_FILE_NAME = Pattern.compile(
             "(?<base>[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?)\\.robot"
@@ -34,21 +36,52 @@ public class RobotSuitePublisher {
             PosixFilePermissions.fromString("rwxr-xr-x");
 
     private final RobotRunnerProperties properties;
+    // Serializes separate Spring contexts in one JVM before taking the cross-process lock.
+    private static final java.util.concurrent.locks.ReentrantLock STORAGE_LOCK = new java.util.concurrent.locks.ReentrantLock();
 
     public RobotSuitePublisher(RobotRunnerProperties properties) {
         this.properties = properties;
     }
 
-    public synchronized PublishedRobotSuite publish(GeneratedRobotScenario generated) {
+    @Override
+    public PublishedRobotSuite publish(GeneratedRobotScenario generated) {
+        return publishLocked(generated, false);
+    }
+
+    /** Stable publication: an existing target must contain exactly the expected UTF-8 bytes. */
+    @Override
+    public PublishedRobotSuite publishStable(GeneratedRobotScenario generated) {
+        return publishLocked(generated, true);
+    }
+
+    private PublishedRobotSuite publishLocked(GeneratedRobotScenario generated, boolean stable) {
         String requestedFileName = validateFileName(generated.fileName());
         Path root = resolvePublicationRoot();
+        STORAGE_LOCK.lock();
+        try (var channel = FileChannel.open(root.resolve(".edupilot-publication.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             var lock = channel.lock()) {
+            return writeSuite(generated, stable, requestedFileName, root);
+        } catch (IOException | SecurityException exception) {
+            throw new RobotSuitePublicationException("Verrou de publication indisponible", exception);
+        } finally {
+            STORAGE_LOCK.unlock();
+        }
+    }
+
+    private PublishedRobotSuite writeSuite(GeneratedRobotScenario generated, boolean stable, String requestedFileName, Path root) {
         Path temporaryFile = null;
         Path publishedTarget = null;
         boolean publicationVerified = false;
 
         try {
-            String publishedFileName = availableFileName(root, requestedFileName);
+            String publishedFileName = stable ? requestedFileName : availableFileName(root, requestedFileName);
             Path target = resolveTarget(root, publishedFileName);
+            if (stable && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                try { verifyPublishedContent(target, generated.robotSource()); }
+                catch (IOException e) { throw new com.scholarmba.ai.robot.exception.RobotSuiteContentConflictException(); }
+                return receipt(publishedFileName, generated.robotSource());
+            }
             temporaryFile = Files.createTempFile(root, ".edupilot-robot-", ".tmp");
             ensureRegularFileInsideRoot(root, temporaryFile);
             Files.writeString(
@@ -59,12 +92,13 @@ public class RobotSuitePublisher {
                     StandardOpenOption.WRITE
             );
             ensureSuitePermissions(temporaryFile);
+            try (var content = FileChannel.open(temporaryFile, StandardOpenOption.WRITE)) { content.force(true); }
             moveAtomically(temporaryFile, target);
             temporaryFile = null;
             publishedTarget = target;
             verifyPublishedContent(target, generated.robotSource());
             publicationVerified = true;
-            return new PublishedRobotSuite(publishedFileName, target);
+            return receipt(publishedFileName, generated.robotSource());
         } catch (AtomicMoveNotSupportedException exception) {
             throw new RobotSuitePublicationException(
                     "Le systeme de fichiers ne permet pas une publication atomique",
@@ -81,15 +115,28 @@ public class RobotSuitePublisher {
     }
 
     /** Read-only integrity check used by versioned execution before passing a suite to the Runner. */
+    @Override
     public boolean matchesPublishedContent(String fileName, String expectedContent) {
         try {
             Path root = resolvePublicationRoot();
             Path target = resolveTarget(root, validateFileName(fileName));
             return !Files.isSymbolicLink(target)
                     && Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
-                    && Files.readString(target, StandardCharsets.UTF_8).equals(expectedContent);
+                    && java.util.Arrays.equals(Files.readAllBytes(target), expectedContent.getBytes(StandardCharsets.UTF_8));
         } catch (IOException | SecurityException | RobotSuitePublicationException exception) {
             return false;
+        }
+    }
+
+    private PublishedRobotSuite receipt(String artifactReference, String content) {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try {
+            String sha256 = java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            );
+            return new PublishedRobotSuite(artifactReference, sha256, bytes.length);
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 indisponible", exception);
         }
     }
 
@@ -168,7 +215,7 @@ public class RobotSuitePublisher {
     private void verifyPublishedContent(Path target, String expectedContent) throws IOException {
         if (Files.isSymbolicLink(target)
                 || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
-                || !Files.readString(target, StandardCharsets.UTF_8).equals(expectedContent)) {
+                || !java.util.Arrays.equals(Files.readAllBytes(target), expectedContent.getBytes(StandardCharsets.UTF_8))) {
             throw new IOException("Le fichier publie ne correspond pas au scenario genere");
         }
         if (supportsPosixPermissions(target)

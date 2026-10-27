@@ -3,7 +3,7 @@ server:
   port: ${ROBOT_RUNNER_PORT:8090}
 
 robot-runner:
-  image: ${ROBOT_RUNNER_IMAGE:edupilot-robot-runner:18.9.1}
+  image: ${ROBOT_RUNNER_IMAGE:edupilot-robot-framework@sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f}
   e2e-directory: ${ROBOT_E2E_DIRECTORY:../EduPilot-web/e2e}
   results-directory: ${ROBOT_RESULTS_DIRECTORY:./robot-results}
   suites-volume: ${ROBOT_SUITES_VOLUME:}
@@ -19,8 +19,14 @@ robot-runner:
   auth-token: ${ROBOT_RUNNER_TOKEN}
   runner-id: ${ROBOT_RUNNER_ID:edupilot-runner-local}
   verifier-version: ${ROBOT_VERIFIER_VERSION:1}
-  image-digest: ${ROBOT_RUNNER_IMAGE_DIGEST:unconfigured}
+  image-digest: ${ROBOT_RUNNER_IMAGE_DIGEST:sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f}
   signing-key-id: ${ROBOT_RUNNER_SIGNING_KEY_ID:default}
   signing-private-key: ${ROBOT_RUNNER_SIGNING_PRIVATE_KEY:}
   signing-private-key-file: ${ROBOT_RUNNER_SIGNING_PRIVATE_KEY_FILE:}
   certification-ttl: ${ROBOT_CERTIFICATION_TTL:15m}
+  verified-max-resources: ${ROBOT_VERIFIED_MAX_RESOURCES:64}
+  verified-max-bundle-bytes: ${ROBOT_VERIFIED_MAX_BUNDLE_BYTES:4194304}
+  verified-max-path-depth: ${ROBOT_VERIFIED_MAX_PATH_DEPTH:12}
+  verified-preparation-timeout: ${ROBOT_VERIFIED_PREPARATION_TIMEOUT:5s}
+  verified-authorization-ttl: ${ROBOT_VERIFIED_AUTHORIZATION_TTL:30s}
+  verified-max-report-bytes: ${ROBOT_VERIFIED_MAX_REPORT_BYTES:16777216}

@@ -1,10 +1,10 @@
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable, catchError, throwError } from 'rxjs';
+import { Observable, catchError, of, throwError } from 'rxjs';
 
 import {
   CatalogApiError, CatalogMutationResponse, CatalogValidation, CatalogValidationMutationResponse,
-  ProjectRobotCatalog, RobotKeywordPayload, RobotResourceAdmin
+  LocalCatalogPreparationResponse, ProjectRobotCatalog, RobotCatalogEligibility, RobotKeywordPayload, RobotResourceAdmin
 } from '../models/robot-catalog.models';
 import { TestProjectService } from './test-project.service';
 
@@ -22,6 +22,21 @@ export class ProjectRobotCatalogService {
 
   getCatalog(projectId: string): Observable<ProjectRobotCatalog> {
     return this.http.get<ProjectRobotCatalog>(this.url(projectId)).pipe(this.handle());
+  }
+  getEligibility(projectId: string): Observable<RobotCatalogEligibility> {
+    return this.eligibility(projectId, 'eligibility');
+  }
+  getDesignEligibility(projectId: string): Observable<RobotCatalogEligibility> {
+    return this.eligibility(projectId, 'design-eligibility');
+  }
+  private eligibility(projectId: string, route: string): Observable<RobotCatalogEligibility> {
+    return this.http.get<RobotCatalogEligibility>(`${this.url(projectId)}/${route}`).pipe(catchError((error: HttpErrorResponse) => {
+      const body = error.error as Partial<RobotCatalogEligibility> & { code?: string } | null;
+      if (error.status === 409 && body && body.projectId === projectId && body.eligible === false
+          && typeof body.status === 'string' && typeof body.message === 'string') return of(body as RobotCatalogEligibility);
+      return throwError(() => new RobotCatalogApiError(error.status, body?.code ?? 'CATALOG_API_ERROR',
+        body?.message ?? 'Le service des catalogues Robot est indisponible.'));
+    }));
   }
   getValidation(projectId: string): Observable<CatalogValidation> {
     return this.http.get<CatalogValidation>(`${this.url(projectId)}/validation`).pipe(this.handle());
@@ -82,6 +97,11 @@ export class ProjectRobotCatalogService {
   deactivate(projectId: string, version: number): Observable<CatalogMutationResponse> {
     return this.http.post<CatalogMutationResponse>(`${this.url(projectId)}/deactivate`,
       { expectedConfigurationVersion: version }, this.admin()).pipe(this.handle());
+  }
+
+  prepareLocalDemo(projectId: string): Observable<LocalCatalogPreparationResponse> {
+    return this.http.post<LocalCatalogPreparationResponse>(`${this.url(projectId)}/prepare-local`, null)
+      .pipe(this.handle());
   }
 
   hasAdminToken(): boolean { return this.projects.getAdminToken().trim().length > 0; }

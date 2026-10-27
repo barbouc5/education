@@ -44,8 +44,6 @@ button { cursor: pointer; }
 .brand strong, .brand small { display: block; }
 .brand small { color: var(--color-text-secondary); }
 nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.context-selector { display: flex; gap: 8px; margin-left: auto; }
-.context-selector select { max-width: 180px; padding: 8px; border: 1px solid var(--color-border-separator); border-radius: 8px; background: #fff; }
 nav a, .coming-soon { padding: 8px 11px; border-radius: 10px; color: var(--color-text-secondary); text-decoration: none; }
 nav a:hover, nav a.active { color: var(--color-accent-indigo); background: #eef2ff; }
 .coming-soon { cursor: not-allowed; opacity: 0.5; }
@@ -55,7 +53,49 @@ nav a:hover, nav a.active { color: var(--color-accent-indigo); background: #eef2
 .page-header p, .eyebrow { margin: 0; color: var(--color-text-secondary); }
 .eyebrow { color: var(--color-accent-indigo); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .glass-panel { border: 1px solid var(--color-border-separator); border-radius: var(--border-radius-lg); background: var(--color-surface); box-shadow: var(--box-shadow-soft); }
-.primary-button, .secondary-button { min-height: 40px; padding: 0 16px; border: 1px solid var(--color-border-separator); border-radius: 12px; font-weight: 600; }
-.primary-button { border-color: var(--color-accent-indigo); color: #fff; background: var(--color-accent-indigo); }
-.secondary-button { color: var(--color-text-primary); background: var(--color-surface); }
-@media (max-width: 1000px) { .topbar { align-items: flex-start; flex-direction: column; } .context-selector { margin-left: 0; } .page { width: min(100% - 28px, 1440px); } }
+.action-button, .primary-button, .secondary-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 999px;
+  font: inherit; font-weight: 650; line-height: 1.2; text-decoration: none;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+}
+.action-button--primary, .primary-button { border-color: #111; color: #fff; background: #111; }
+.action-button--secondary, .secondary-button { border-color: #d4d4d4; color: #222; background: #fff; }
+.action-button--primary:not(:disabled):hover, .primary-button:not(:disabled):hover { border-color: #2b2b2b; background: #2b2b2b; }
+.action-button--secondary:not(:disabled):hover, .secondary-button:not(:disabled):hover { border-color: #a9a9a9; background: #f5f5f5; }
+.action-button:disabled, .primary-button:disabled, .secondary-button:disabled { cursor: not-allowed; opacity: .52; }
+.action-button:focus-visible, .primary-button:focus-visible, .secondary-button:focus-visible {
+  outline: 2px solid #111; outline-offset: 3px;
+}
+.action-button.is-loading { cursor: progress; }
+.action-button.is-loading::before {
+  width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; content: ""; animation: action-button-spin .7s linear infinite;
+}
+@keyframes action-button-spin { to { transform: rotate(360deg); } }
+
+.workflow-disclosure { overflow: hidden; border: 1px solid #dedede; border-radius: 15px; background: #fff; }
+.workflow-disclosure > summary {
+  display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 14px 18px;
+  color: inherit; cursor: pointer; list-style: none;
+}
+.workflow-disclosure > summary::-webkit-details-marker { display: none; }
+.workflow-disclosure > summary::after { margin-left: auto; color: #555; content: "›"; font-size: 24px; line-height: 1; }
+.workflow-disclosure[open] > summary::after { content: "⌄"; }
+.workflow-disclosure > summary.temporarily-disabled::after { content: none; }
+.workflow-disclosure .locked-section-indicator { display: inline-flex; flex: 0 0 18px; width: 18px; height: 18px; margin-left: auto; color: #555; }
+.workflow-disclosure .locked-section-indicator svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.workflow-disclosure > summary:focus-visible { outline: 2px solid #111; outline-offset: -3px; }
+.workflow-disclosure .disclosure-title { font-weight: 700; }
+.workflow-disclosure .disclosure-summary { min-width: 0; flex: 1; overflow-wrap: anywhere; color: #666; font-size: 13px; }
+.workflow-disclosure .disclosure-status { flex: none; border-radius: 999px; padding: 4px 9px; background: #f1f1f1; color: #444; font-size: 12px; font-weight: 700; }
+.workflow-disclosure .disclosure-status[data-tone="success"] { background: var(--color-status-success-bg); color: var(--color-status-success-text); }
+.workflow-disclosure .disclosure-status[data-tone="warning"] { background: var(--color-status-warning-bg); color: var(--color-status-warning-text); }
+.workflow-disclosure .disclosure-status[data-tone="danger"] { background: var(--color-status-danger-bg); color: var(--color-status-danger-text); }
+.workflow-disclosure .disclosure-content { padding: 20px; border-top: 1px solid #ececec; }
+@media (max-width: 600px) {
+  .workflow-disclosure > summary { gap: 8px; padding: 12px; flex-wrap: wrap; }
+  .workflow-disclosure .disclosure-summary { flex-basis: 100%; order: 3; }
+  .workflow-disclosure .disclosure-content { padding: 15px; }
+}
+@media (max-width: 1000px) { .topbar { align-items: flex-start; flex-direction: column; } .page { width: min(100% - 28px, 1440px); } }

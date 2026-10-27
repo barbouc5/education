@@ -3,6 +3,7 @@ package com.scholarmba.robotrunner.controller;
 import com.scholarmba.robotrunner.model.ExecutionRequest;
 import com.scholarmba.robotrunner.model.ExecutionResponse;
 import com.scholarmba.robotrunner.model.ReportType;
+import com.scholarmba.robotrunner.model.VerifiedExecutionRequest;
 import com.scholarmba.robotrunner.service.RobotExecutionService;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
@@ -33,6 +34,11 @@ public class RobotExecutionController {
     ResponseEntity<ExecutionResponse> start(@Valid @RequestBody ExecutionRequest request) {
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(executionService.start(request.suite(), request.baseUrl()));
+    }
+
+    @PostMapping("/verified")
+    ResponseEntity<ExecutionResponse> startVerified(@Valid @RequestBody VerifiedExecutionRequest request) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(executionService.startVerified(request));
     }
 
     @GetMapping("/{id}")

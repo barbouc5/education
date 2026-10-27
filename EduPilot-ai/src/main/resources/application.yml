@@ -35,6 +35,7 @@ edupilot:
     runner-token: ${ROBOT_RUNNER_TOKEN:}
     connect-timeout: ${ROBOT_RUNNER_CONNECT_TIMEOUT:3s}
     read-timeout: ${ROBOT_RUNNER_READ_TIMEOUT:10s}
+    verified-authorization-ttl: ${ROBOT_VERIFIED_AUTHORIZATION_TTL:30s}
     tests-directory: ${ROBOT_TESTS_DIRECTORY:../EduPilot-web/e2e/tests}
     certification:
       runner-id: ${ROBOT_CERTIFICATION_RUNNER_ID:}
@@ -42,6 +43,10 @@ edupilot:
       key-id: ${ROBOT_CERTIFICATION_KEY_ID:}
       public-key: ${ROBOT_CERTIFICATION_PUBLIC_KEY:}
       public-key-file: ${ROBOT_CERTIFICATION_PUBLIC_KEY_FILE:}
+    deterministic-preview:
+      integrity-key-id: ${DETERMINISTIC_PREVIEW_INTEGRITY_KEY_ID:}
+      integrity-key: ${DETERMINISTIC_PREVIEW_INTEGRITY_KEY:}
+      integrity-previous-keys: ${DETERMINISTIC_PREVIEW_INTEGRITY_PREVIOUS_KEYS:}
 
 springdoc:
   swagger-ui:

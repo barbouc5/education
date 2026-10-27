@@ -104,6 +104,24 @@ class RobotScenarioControllerTest {
                         .content("{\"scenario\":\"Scenario metier suffisamment long\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PROJECT_ROBOT_CATALOG_UNAVAILABLE"))
+                .andExpect(jsonPath("$.catalogEligibilityStatus").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("detail interne")
+                )));
+    }
+
+    @Test
+    void reportsEligibilityReasonAdditivelyWithoutChangingHistoricalConflictContract() throws Exception {
+        when(generationService.generate("Scenario metier suffisamment long", PROJECT_ID))
+                .thenThrow(new ProjectRobotCatalogUnavailableException("detail interne",
+                        "CATALOG_CERTIFICATION_EXPIRED"));
+
+        mockMvc.perform(post(ENDPOINT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scenario\":\"Scenario metier suffisamment long\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROJECT_ROBOT_CATALOG_UNAVAILABLE"))
+                .andExpect(jsonPath("$.catalogEligibilityStatus").value("CATALOG_CERTIFICATION_EXPIRED"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("detail interne")
                 )));

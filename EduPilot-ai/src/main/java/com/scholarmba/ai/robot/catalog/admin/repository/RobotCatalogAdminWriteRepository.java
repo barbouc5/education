@@ -34,7 +34,7 @@ public class RobotCatalogAdminWriteRepository {
     public void invalidate(UUID projectId, boolean resourcesChanged) {
         jdbcTemplate.update("""
                 UPDATE edupilot_test.test_project_robot_profile
-                   SET validated_configuration_version = NULL, validated_at = NULL, activated_at = NULL,
+                   SET design_enabled = FALSE, validated_configuration_version = NULL, validated_at = NULL, activated_at = NULL,
                        catalog_configured = FALSE,
                        resources_configured = CASE WHEN ? THEN FALSE ELSE resources_configured END,
                        updated_at = CURRENT_TIMESTAMP
@@ -176,7 +176,7 @@ public class RobotCatalogAdminWriteRepository {
     public void markValidated(UUID projectId, long version) {
         jdbcTemplate.update("""
                 UPDATE edupilot_test.test_project_robot_profile
-                   SET validated_configuration_version = ?, validated_at = CURRENT_TIMESTAMP,
+                   SET design_enabled = TRUE, validated_configuration_version = ?, validated_at = CURRENT_TIMESTAMP,
                        updated_at = CURRENT_TIMESTAMP
                  WHERE project_id = ?
                 """, version, projectId);
@@ -194,7 +194,7 @@ public class RobotCatalogAdminWriteRepository {
     public void deactivate(UUID projectId) {
         jdbcTemplate.update("""
                 UPDATE edupilot_test.test_project_robot_profile
-                   SET catalog_configured = FALSE, activated_at = NULL, updated_at = CURRENT_TIMESTAMP
+                   SET design_enabled = FALSE, catalog_configured = FALSE, activated_at = NULL, updated_at = CURRENT_TIMESTAMP
                  WHERE project_id = ?
                 """, projectId);
     }

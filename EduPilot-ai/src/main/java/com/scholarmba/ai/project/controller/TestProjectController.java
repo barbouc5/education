@@ -5,6 +5,7 @@ import com.scholarmba.ai.project.dto.EnvironmentResponse;
 import com.scholarmba.ai.project.dto.ProjectRequest;
 import com.scholarmba.ai.project.dto.ProjectResponse;
 import com.scholarmba.ai.project.service.TestProjectService;
+import com.scholarmba.ai.project.security.ProjectAccessGuard;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,8 +24,9 @@ import java.util.UUID;
 @RequestMapping("/api/test-projects")
 public class TestProjectController {
     private final TestProjectService service;
+    private final ProjectAccessGuard access;
 
-    public TestProjectController(TestProjectService service) { this.service = service; }
+    public TestProjectController(TestProjectService service, ProjectAccessGuard access) { this.service = service; this.access = access; }
 
     @GetMapping
     public List<ProjectResponse> list() {
@@ -49,6 +51,7 @@ public class TestProjectController {
 
     @GetMapping("/{projectId}/environments")
     public List<EnvironmentResponse> environments(@PathVariable UUID projectId) {
+        access.requireAccess(projectId);
         return service.listEnvironments(projectId).stream().map(EnvironmentResponse::from).toList();
     }
 

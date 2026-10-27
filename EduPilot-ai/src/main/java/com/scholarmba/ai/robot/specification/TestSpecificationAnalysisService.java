@@ -13,6 +13,7 @@ import com.scholarmba.ai.robot.catalog.project.ProjectRobotKeyword;
 import com.scholarmba.ai.robot.catalog.project.ProjectRobotKeywordArgument;
 import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogService;
 import com.scholarmba.ai.robot.exception.MalformedOllamaResponseException;
+import com.scholarmba.ai.robot.service.RobotPlanValidator;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +40,7 @@ public class TestSpecificationAnalysisService {
     private final BusinessUnderstandingPromptBuilder understandingPrompts;
     private final BusinessUnderstandingValidator understandingValidator;
     private final BusinessToRobotMappingService mappingService;
+    private final DeterministicRobotPlanAssembler planAssembler;
     private final BusinessKnowledgeRetrievalService retrieval;
     private final boolean ragEnabled;
     private final int ragLimit;
@@ -50,12 +52,28 @@ public class TestSpecificationAnalysisService {
                                             BusinessUnderstandingPromptBuilder understandingPrompts,
                                             BusinessUnderstandingValidator understandingValidator,
                                             BusinessToRobotMappingService mappingService,
+                                            DeterministicRobotPlanAssembler planAssembler,
                                             BusinessKnowledgeRetrievalService retrieval,
                                             @Value("${edupilot.business-rag.enabled:false}") boolean ragEnabled,
                                             @Value("${edupilot.business-rag.max-results:6}") int ragLimit) {
         this.ollama = ollama; this.json = json; this.catalogs = catalogs; this.prompts = prompts;
         this.understandingPrompts = understandingPrompts; this.understandingValidator = understandingValidator; this.mappingService = mappingService;
+        this.planAssembler = planAssembler;
         this.retrieval = retrieval; this.ragEnabled = ragEnabled; this.ragLimit = Math.max(1, ragLimit);
+    }
+
+    /** Source-compatible constructor for the 6.3.3 analysis service contract. */
+    public TestSpecificationAnalysisService(OllamaClient ollama, ObjectMapper json,
+                                            ProjectRobotCatalogService catalogs,
+                                            TestSpecificationPromptBuilder prompts,
+                                            BusinessUnderstandingPromptBuilder understandingPrompts,
+                                            BusinessUnderstandingValidator understandingValidator,
+                                            BusinessToRobotMappingService mappingService,
+                                            BusinessKnowledgeRetrievalService retrieval,
+                                            boolean ragEnabled, int ragLimit) {
+        this(ollama, json, catalogs, prompts, understandingPrompts, understandingValidator, mappingService,
+                new DeterministicRobotPlanAssembler(new RobotCapabilityRegistry(), new RobotPlanValidator()),
+                retrieval, ragEnabled, ragLimit);
     }
 
     /** Compatibility constructor used by focused unit tests; RAG remains explicitly off. */
@@ -65,11 +83,19 @@ public class TestSpecificationAnalysisService {
         this(ollama, json, catalogs, prompts, understandingPrompts, understandingValidator, mappingService, null, false, 6);
     }
 
+    public record AnalysisEvidence(TestSpecificationResponse response, String request,
+            BusinessTestUnderstanding understanding, BusinessUnderstandingValidationResult validation,
+            ProjectRobotCatalogSnapshot catalog) { }
+
     public TestSpecificationResponse analyze(UUID projectId, String request) {
+        return analyzeWithEvidence(projectId, request).response();
+    }
+
+    /** Server-only evidence for the persistent preview flow; never deserialized from a client. */
+    public AnalysisEvidence analyzeWithEvidence(UUID projectId, String request) {
         if (request == null || request.trim().length() < 10 || request.length() > 4000)
             throw new IllegalArgumentException("La demande métier doit contenir entre 10 et 4000 caractères");
         ProjectRobotCatalogSnapshot catalog = catalogs.loadRequiredForGeneration(projectId);
-        BusinessTestSpecification proposal;
         long retrievalStarted = System.nanoTime();
         List<BusinessKnowledge> knowledge = ragEnabled ? retrieval.retrieve(catalog, request.trim(), ragLimit) : List.of();
         long retrievalDurationMs = (System.nanoTime() - retrievalStarted) / 1_000_000;
@@ -78,17 +104,17 @@ public class TestSpecificationAnalysisService {
         try {
             JsonNode tree = json.readTree(normalized);
             if (tree == null || !tree.isObject()) throw new IllegalArgumentException("Réponse JSON racine invalide");
-            if (tree.has("keywordCandidate") || tree.has("keywordCandidates")) {
-                proposal = json.treeToValue(tree, BusinessTestSpecification.class);
-                return validate(projectId, catalog, proposal);
-            }
-            BusinessTestUnderstanding understanding = alignAssertions(json.treeToValue(normalizeUnderstandingListFields(tree), BusinessTestUnderstanding.class));
+            // Legacy model output is accepted structurally, but its Robot candidates are never trusted.
+            BusinessTestUnderstanding understanding = promoteStepAssertions(json.treeToValue(
+                    normalizeUnderstandingListFields(withoutRobotCandidates(tree)), BusinessTestUnderstanding.class));
             var validation = understandingValidator.validate(understanding, request.trim());
-            var mapping = mappingService.map(understanding, catalog);
+            var mapping = mappingService.map(understanding, catalog, validation.status());
             List<TestSpecificationIssue> issues = new ArrayList<>(validation.issues());
             for (int index = 0; index < mapping.blockers().size(); index++) {
                 String code = index < mapping.blockerCodes().size() ? mapping.blockerCodes().get(index) : "ROBOT_MAPPING_BLOCKED";
                 issues.add(issue(code, "mapping", mapping.blockers().get(index)));
+                String legacyCode = legacyMappingIssueCode(code);
+                if (!legacyCode.equals(code)) issues.add(issue(legacyCode, "mapping", mapping.blockers().get(index)));
                 // Kept for clients and tests that already consume the generic mapping family.
                 if (!"ROBOT_MAPPING_BLOCKED".equals(code)) issues.add(issue("ROBOT_MAPPING_BLOCKED", "mapping", mapping.blockers().get(index)));
             }
@@ -97,13 +123,34 @@ public class TestSpecificationAnalysisService {
             BusinessTestSpecification compatibility = new BusinessTestSpecification(understanding.intent(), understanding.preconditions(),
                     toMappedCompatibilitySteps(understanding, mapping),
                     understanding.testData(), understanding.assertions(), understanding.ambiguities(), understanding.assumptions(), List.of());
-            boolean allowed = validation.complete() && mapping.status().equals("MAPPED") && issues.stream().noneMatch(TestSpecificationIssue::blocking);
-            return new TestSpecificationResponse(projectId, catalog.configurationVersion(), compatibility, candidates, issues, allowed,
-                    validation.status(), mapping.status(), validation.clarificationQuestions(), mapping.ruleIds(), ragEnabled,
-                    knowledge.size(), knowledge.stream().map(BusinessKnowledge::id).toList(), retrievalDurationMs);
+            RobotPlanAssemblyResult assembly = planAssembler.assemble(understanding, validation, mapping, catalog);
+            boolean allowed = assembly.status() == RobotPlanAssemblyStatus.ASSEMBLED
+                    && issues.stream().noneMatch(TestSpecificationIssue::blocking);
+            var response = new TestSpecificationResponse(projectId, catalog.configurationVersion(), compatibility, candidates, issues, allowed,
+                    validation.status(), mapping.legacyStatus(), validation.clarificationQuestions(), mapping.ruleIds(), ragEnabled,
+                    knowledge.size(), knowledge.stream().map(BusinessKnowledge::id).toList(), retrievalDurationMs,
+                    mapping.status(), mapping.diagnostics(), assembly);
+            return new AnalysisEvidence(response, request.trim(), understanding, validation, catalog);
         } catch (Exception exception) {
             logMalformedResponse(raw, normalized, exception);
             throw new MalformedOllamaResponseException("Spécification IA JSON invalide", exception);
+        }
+    }
+
+    static JsonNode withoutRobotCandidates(JsonNode source) {
+        JsonNode sanitized = source.deepCopy();
+        removeRobotCandidates(sanitized);
+        return sanitized;
+    }
+
+    private static void removeRobotCandidates(JsonNode value) {
+        if (value == null) return;
+        if (value.isObject()) {
+            ObjectNode object = (ObjectNode) value;
+            object.remove(List.of("keywordCandidate", "keywordCandidates"));
+            object.elements().forEachRemaining(TestSpecificationAnalysisService::removeRobotCandidates);
+        } else if (value.isArray()) {
+            value.elements().forEachRemaining(TestSpecificationAnalysisService::removeRobotCandidates);
         }
     }
 
@@ -301,6 +348,14 @@ public class TestSpecificationAnalysisService {
     }
 
     private static TestSpecificationIssue issue(String code, String field, String message) { return new TestSpecificationIssue(code, field, message, true); }
+    private static String legacyMappingIssueCode(String code) {
+        return switch (code) {
+            case "CAPABILITY_MISSING" -> "CAPABILITY_NOT_CERTIFIED";
+            case "AMBIGUOUS" -> "MAPPING_AMBIGUOUS";
+            case "ARGUMENT_INVALID" -> "MAPPING_ARGUMENT_INVALID";
+            default -> code;
+        };
+    }
     private static boolean blank(String value) { return value == null || value.trim().isEmpty(); }
     private static TestSpecificationResponse.KeywordCandidateResponse toResponse(ProjectRobotKeyword keyword, long version) {
         return new TestSpecificationResponse.KeywordCandidateResponse(keyword.name(), keyword.arguments().stream()

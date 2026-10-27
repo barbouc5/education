@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Subject, takeUntil } from 'rxjs';
 import { ProjectRobotCatalog, RobotKeywordAdmin } from '../../core/models/robot-catalog.models';
 import { PersistedRobotScenario, PersistedRobotScenarioVersion, PersistedRobotScenarioVersionSummary, ScenarioDraft, draftFromVersion } from '../../core/models/persisted-robot-scenario.models';
@@ -8,9 +9,12 @@ import { ProjectContextService } from '../../core/services/project-context.servi
 import { ProjectRobotCatalogService } from '../../core/services/project-robot-catalog.service';
 import { PersistedRobotScenarioError, PersistedRobotScenarioService } from '../../core/services/persisted-robot-scenario.service';
 import { PageHeaderComponent } from '../../shared/ui/page-header.component';
+import { ScenarioVersionProvenance } from '../../core/models/scenario-provenance.models';
+import { RobotScenarioWorkflowApiService } from '../../core/services/robot-scenario-workflow-api.service';
+import { versionReadError } from './scenario-version.component';
 
 @Component({
-  selector: 'app-scenario-library', standalone: true, imports: [CommonModule, FormsModule, PageHeaderComponent],
+  selector: 'app-scenario-library', standalone: true, imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent],
   template: `
   <app-page-header eyebrow="Patrimoine de tests" title="Scénarios versionnés" subtitle="Consultez l’historique et préparez localement une nouvelle version."></app-page-header>
   <p class="notice">Les mutations sont volontairement désactivées tant que l’authentification métier n’est pas disponible. Aucun jeton administrateur n’est utilisé par cette page.</p>
@@ -19,10 +23,12 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
     <button *ngFor="let item of scenarios" type="button" (click)="select(item)" [class.selected]="item.id===selected?.id">{{ item.businessName }} <small>{{ item.status }}</small></button>
     <p *ngIf="!scenarios.length && !loading">Aucun scénario persistant pour ce projet.</p></aside>
     <main class="panel" *ngIf="selected"><h3>{{ selected.businessName }}</h3><p>Versions</p>
-      <button *ngFor="let v of versions" type="button" (click)="selectVersion(v)" [class.selected]="v.id===selectedVersion?.id">V{{v.versionNumber}} — {{v.publicationStatus}}</button>
+      <div *ngFor="let v of versions"><button type="button" (click)="selectVersion(v)" [class.selected]="v.id===selectedVersion?.id">V{{v.versionNumber}} — {{v.publicationStatus}}</button>
+        <a [routerLink]="['/scenario-library', selected.id, 'versions', v.id]" [queryParams]="{projectId: project.id}">Consulter la version V{{v.versionNumber}}</a></div>
       <article *ngIf="selectedVersion"><h4>Version {{ selectedVersion.versionNumber }}</h4><p>{{ selectedVersion.businessDescription }}</p>
         <pre>{{ selectedVersion.robotSource }}</pre>
-        <button type="button" (click)="startDraft()" [disabled]="selectedVersion.publicationStatus !== 'PUBLISHED'">Créer une nouvelle version</button>
+        <p>Provenance : {{ provenance?.kind === 'HISTORICAL' ? 'Historique' : provenance?.kind === 'DETERMINISTIC' ? 'Déterministe' : 'Inconnue ou indisponible' }}.</p>
+        <button type="button" (click)="startDraft()" [disabled]="!canEditHistorical">Créer une nouvelle version</button>
       </article>
       <form *ngIf="draft" (ngSubmit)="prepareDraft()"><h4>Brouillon local depuis V{{ selectedVersion?.versionNumber }}</h4>
         <label>Description <textarea name="description" maxlength="4000" [(ngModel)]="draft.businessDescription"></textarea></label>
@@ -40,23 +46,43 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
 export class ScenarioLibraryComponent implements OnDestroy {
   private readonly context = inject(ProjectContextService); private readonly api = inject(PersistedRobotScenarioService);
   private readonly catalogs = inject(ProjectRobotCatalogService); private readonly destroy$ = new Subject<void>();
+  private readonly workflow = inject(RobotScenarioWorkflowApiService);
+  private readonly projectChanged$ = new Subject<void>(); private readonly selectionChanged$ = new Subject<void>(); private readonly versionChanged$ = new Subject<void>();
   project = this.context.project$.value; scenarios: PersistedRobotScenario[] = []; versions: PersistedRobotScenarioVersionSummary[] = [];
   selected?: PersistedRobotScenario; selectedVersion?: PersistedRobotScenarioVersion; catalog?: ProjectRobotCatalog; draft?: ScenarioDraft;
+  provenance?: ScenarioVersionProvenance;
   error = ''; draftMessage = ''; loading = false;
-  constructor() { this.context.project$.pipe(takeUntil(this.destroy$)).subscribe(p => { this.project=p; this.reset(); if (p?.active) this.load(); }); }
+  constructor() { this.context.project$.pipe(takeUntil(this.destroy$)).subscribe(p => {
+    this.projectChanged$.next(); this.selectionChanged$.next(); this.versionChanged$.next(); this.project=p; this.reset(); if (p?.active) this.load();
+  }); }
+  get canEditHistorical(): boolean { return this.provenance?.kind === 'HISTORICAL' && !!this.selectedVersion && this.selectedVersion.publicationStatus === 'PUBLISHED'
+    && this.provenance.versionId === this.selectedVersion.id && this.provenance.scenarioId === this.selected?.id && this.provenance.projectId === this.project?.id; }
   get keywords(): RobotKeywordAdmin[] { return this.catalog?.keywords.filter(k => k.active) ?? []; }
-  get validDraft(): boolean { return !!this.draft && this.draft.businessDescription.trim().length > 0 && this.draft.businessDescription.length <= 4000 && this.draft.steps.length > 0 && this.draft.steps.every(s => this.stepValid(s.keyword,s.arguments)); }
-  load(): void { if (!this.project) return; this.loading=true; this.api.list(this.project.id).subscribe({next:s=>{this.scenarios=s;this.loading=false;},error:e=>this.fail(e)}); this.catalogs.getCatalog(this.project.id).subscribe({next:c=>this.catalog=c,error:e=>this.fail(e)}); }
-  select(s: PersistedRobotScenario): void { if(!this.project)return; this.selected=s;this.versions=[];this.selectedVersion=undefined;this.draft=undefined; this.api.versions(this.project.id,s.id).subscribe({next:v=>this.versions=v,error:e=>this.fail(e)}); }
-  selectVersion(v: PersistedRobotScenarioVersionSummary): void { if(!this.project||!this.selected)return;this.api.version(this.project.id,this.selected.id,v.id).subscribe({next:x=>{this.selectedVersion=x;this.draft=undefined;},error:e=>this.fail(e)}); }
-  startDraft(): void { if(!this.selectedVersion)return; try { this.draft=draftFromVersion(this.selectedVersion);this.draftMessage='Brouillon local prêt : aucune requête POST ne sera envoyée.'; } catch(e){this.error=e instanceof Error?e.message:'Version illisible.';} }
+  get validDraft(): boolean { return this.canEditHistorical && !!this.draft && this.draft.businessDescription.trim().length > 0 && this.draft.businessDescription.length <= 4000 && this.draft.steps.length > 0 && this.draft.steps.every(s => this.stepValid(s.keyword,s.arguments)); }
+  load(): void { if (!this.project) return; this.loading=true;
+    this.api.list(this.project.id).pipe(takeUntil(this.projectChanged$), takeUntil(this.destroy$)).subscribe({next:s=>{this.scenarios=s;this.loading=false;},error:e=>this.fail(e)});
+    this.catalogs.getCatalog(this.project.id).pipe(takeUntil(this.projectChanged$), takeUntil(this.destroy$)).subscribe({next:c=>this.catalog=c,error:e=>this.fail(e)});
+  }
+  select(s: PersistedRobotScenario): void { if(!this.project || s.projectId !== this.project.id)return;
+    this.selectionChanged$.next(); this.versionChanged$.next(); this.selected=s;this.versions=[];this.selectedVersion=undefined;this.draft=undefined;this.provenance=undefined;this.error='';
+    this.api.versions(this.project.id,s.id).pipe(takeUntil(this.selectionChanged$),takeUntil(this.projectChanged$),takeUntil(this.destroy$)).subscribe({next:v=>this.versions=v,error:e=>this.fail(e)});
+  }
+  selectVersion(v: PersistedRobotScenarioVersionSummary): void { if(!this.project||!this.selected)return;
+    this.versionChanged$.next();this.selectedVersion=undefined;this.provenance=undefined;this.draft=undefined;this.error='';
+    const project=this.project.id, scenario=this.selected.id;
+    this.api.version(project,scenario,v.id).pipe(takeUntil(this.versionChanged$),takeUntil(this.projectChanged$),takeUntil(this.destroy$)).subscribe({next:x=>{
+      if(x.id!==v.id||x.projectId!==project||x.scenarioId!==scenario){this.error='La version reçue ne correspond pas au contexte.';return;} this.selectedVersion=x;
+    },error:e=>this.fail(e)});
+    this.workflow.getProvenance(project,scenario,v.id).pipe(takeUntil(this.versionChanged$),takeUntil(this.projectChanged$),takeUntil(this.destroy$)).subscribe({next:p=>this.provenance=p,error:e=>{this.provenance=undefined;this.error=versionReadError(e);}});
+  }
+  startDraft(): void { if(!this.canEditHistorical||!this.selectedVersion)return; try { this.draft=draftFromVersion(this.selectedVersion);this.draftMessage='Brouillon local prêt : aucune requête POST ne sera envoyée.'; } catch(e){this.error=e instanceof Error?e.message:'Version illisible.';} }
   addStep(): void { const keyword=this.keywords[0];if(!keyword||!this.draft)return;this.draft.steps.push({keyword:keyword.name,arguments:keyword.arguments.map(()=> '')}); }
   removeStep(i:number):void{this.draft?.steps.splice(i,1);}
   changeKeyword(i:number):void{if(!this.draft)return;const k=this.keywords.find(x=>x.name===this.draft!.steps[i].keyword);this.draft.steps[i].arguments=k?.arguments.map(()=> '')??[];}
   argumentLimit(keyword:string,index:number):number{return this.keywords.find(k=>k.name===keyword)?.arguments[index]?.maxLength??200;}
   prepareDraft():void{if(!this.validDraft||!this.draft||!this.selectedVersion)return; if(this.selectedVersion.catalogConfigurationVersion!==this.catalog?.configurationVersion){this.error='Le catalogue a changé : rechargez une version avant de préparer un brouillon.';return;} this.draftMessage='Requête DRAFT validée localement, mais non envoyée sans authentification métier.';}
   private stepValid(keyword:string,args:string[]):boolean{const k=this.keywords.find(x=>x.name===keyword);return !!k&&args.length===k.arguments.length&&args.every((a,i)=>a.trim().length>0&&a.length<=k.arguments[i].maxLength&&(k.arguments[i].type!=='ROUTE'||k.arguments[i].allowedValues.includes(a)));}
-  private reset():void{this.scenarios=[];this.versions=[];this.selected=undefined;this.selectedVersion=undefined;this.draft=undefined;this.error='';}
+  private reset():void{this.scenarios=[];this.versions=[];this.selected=undefined;this.selectedVersion=undefined;this.draft=undefined;this.provenance=undefined;this.catalog=undefined;this.loading=false;this.error='';this.draftMessage='';}
   private fail(e:unknown):void{this.loading=false;this.error=e instanceof PersistedRobotScenarioError&&e.status===404?'La persistance V5 n’est pas encore disponible sur cet environnement.':e instanceof Error?e.message:'Chargement impossible.';}
   ngOnDestroy():void{this.destroy$.next();this.destroy$.complete();}
 }

@@ -16,7 +16,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** A genuine Flyway upgrade from a V7 schema to V8 on a disposable PostgreSQL 15 database. */
+/** A genuine Flyway upgrade from V7 through the current schema, retaining historical V8 assertions. */
 @Testcontainers(disabledWithoutDocker = true)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FlywayV8UpgradePostgresIntegrationTest {
@@ -65,14 +65,14 @@ class FlywayV8UpgradePostgresIntegrationTest {
     }
 
     @Test
-    void migratesV7ToV8OnceAndPreservesHistoricalRows() {
+    void migratesV7ThroughCurrentSchemaOnceAndPreservesHistoricalRows() {
         Flyway latest = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .schemas("edupilot_test").defaultSchema("edupilot_test").createSchemas(true)
                 .locations("classpath:db/test-platform").load();
 
         latest.migrate();
 
-        assertThat(historyCount()).isEqualTo(8);
+        assertThat(historyCount()).isEqualTo(12);
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM edupilot_test.flyway_schema_history
                  WHERE success AND version = '8'
@@ -93,9 +93,13 @@ class FlywayV8UpgradePostgresIntegrationTest {
                  WHERE schemaname = 'edupilot_test' AND tablename = 'test_robot_execution'
                    AND indexname = 'test_robot_execution_replayed_from_idx'
                 """, Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM edupilot_test.flyway_schema_history
+                 WHERE success AND version = '12'
+                """, Integer.class)).isEqualTo(1);
 
         latest.migrate();
-        assertThat(historyCount()).isEqualTo(8);
+        assertThat(historyCount()).isEqualTo(12);
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM edupilot_test.flyway_schema_history
                  WHERE success AND version = '8'

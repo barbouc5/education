@@ -14,6 +14,11 @@ public class ProjectRobotProfileRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    public boolean isDesignEnabled(UUID projectId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT design_enabled FROM edupilot_test.test_project_robot_profile WHERE project_id = ?", Boolean.class, projectId));
+    }
+
     public Optional<ProjectRobotProfile> findByProjectId(UUID projectId) {
         return jdbcTemplate.query("""
                 SELECT project_id, catalog_version, test_setup_keyword, test_teardown_keyword,

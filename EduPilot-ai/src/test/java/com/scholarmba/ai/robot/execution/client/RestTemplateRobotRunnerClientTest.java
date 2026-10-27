@@ -8,6 +8,9 @@ import com.scholarmba.ai.robot.execution.model.RobotRunnerTimeoutException;
 import com.scholarmba.ai.robot.execution.model.RobotRunnerUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -16,6 +19,10 @@ import org.springframework.web.client.RestTemplate;
 
 import java.net.SocketTimeoutException;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionRequest;
+import com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionSpec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,6 +35,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import org.slf4j.LoggerFactory;
 
 class RestTemplateRobotRunnerClientTest {
 
@@ -57,6 +65,67 @@ class RestTemplateRobotRunnerClientTest {
 
         assertThat(response.status().name()).isEqualTo("QUEUED");
         assertThat(response.suite()).isEqualTo("demo.robot");
+        server.verify();
+    }
+
+    @Test
+    void signsShortLivedVerifiedExecutionForTheAdditiveEndpoint() {
+        UUID authorization = UUID.randomUUID();
+        var specification = new VerifiedRobotExecutionSpec(authorization, "scenario.robot", "a".repeat(64), 42,
+                java.util.List.of(new VerifiedRobotExecutionSpec.ResourceExpectation("common.robot", "b".repeat(64))),
+                "sha256:" + "f".repeat(64), "http://web");
+        server.expect(once(), requestTo("http://runner.test:8090/api/executions/verified"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(RestTemplateRobotRunnerClient.TOKEN_HEADER, TOKEN))
+                .andExpect(request -> {
+                    var body = new ObjectMapper().findAndRegisterModules().readValue(
+                            ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsBytes(),
+                            VerifiedRobotExecutionRequest.class);
+                    assertThat(body.authorizationId()).isEqualTo(authorization);
+                    assertThat(body.expiresAt()).isAfter(body.issuedAt());
+                    assertThat(body.signature()).isEqualTo(VerifiedRequestSignature.sign(
+                            new VerifiedRobotExecutionRequest(body.schemaVersion(), body.authorizationId(), body.issuedAt(),
+                                    body.expiresAt(), body.suiteReference(), body.suiteSha256(), body.suiteBytes(),
+                                    body.resources(), body.imageDigest(), body.baseUrl(), ""), TOKEN));
+                })
+                .andRespond(withSuccess(responseJson(), MediaType.APPLICATION_JSON));
+
+        assertThat(client.startVerified(specification).status().name()).isEqualTo("QUEUED");
+        server.verify();
+    }
+
+    @Test
+    void preservesRunner400CodeAndLogsVerifiedPayloadWithSignatureAndTokenRedacted() {
+        UUID authorization = UUID.randomUUID();
+        var specification = new VerifiedRobotExecutionSpec(authorization, "scenario-123.robot", "a".repeat(64), 42,
+                java.util.List.of(new VerifiedRobotExecutionSpec.ResourceExpectation("common.robot", "b".repeat(64))),
+                "sha256:" + "f".repeat(64), "http://web");
+        server.expect(once(), requestTo("http://runner.test:8090/api/executions/verified"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":\"VERIFIED_BUNDLE_REJECTED\",\"message\":\"private runner detail\"}"));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(RestTemplateRobotRunnerClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatThrownBy(() -> client.startVerified(specification))
+                    .isInstanceOfSatisfying(InvalidRobotExecutionException.class, exception -> {
+                        assertThat(exception.runnerStatus()).isEqualTo(400);
+                        assertThat(exception.runnerCode()).isEqualTo("VERIFIED_BUNDLE_REJECTED");
+                        assertThat(exception).hasMessageNotContaining(TOKEN)
+                                .hasMessageNotContaining("private runner detail");
+                    });
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        String logs = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .collect(Collectors.joining("\n"));
+        assertThat(logs).contains("status=400", "code=VERIFIED_BUNDLE_REJECTED", authorization.toString(),
+                "scenario-123.robot", "signature=<redacted>", "common.robot");
+        assertThat(logs).doesNotContain(TOKEN, "private runner detail");
         server.verify();
     }
 

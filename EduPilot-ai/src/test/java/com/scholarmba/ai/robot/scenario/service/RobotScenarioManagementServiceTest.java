@@ -67,6 +67,18 @@ class RobotScenarioManagementServiceTest {
     }
 
     @Test
+    void refusesSourceFreeDraftPublicationBeforeGenerationOrVolumeAccess() {
+        var v = new StoredRobotScenarioVersion(UUID.randomUUID(), UUID.randomUUID(), PROJECT, 1, "Description", "{}",
+                null, null, 3, RobotScenarioVersionPublicationStatus.DRAFT, null, null, Instant.now());
+        when(repository.findVersionById(PROJECT, v.id())).thenReturn(Optional.of(v));
+        assertThatThrownBy(() -> service.publish(PROJECT, v.scenarioId(), v.id()))
+                .isInstanceOf(RobotScenarioManagementException.class)
+                .extracting(e -> ((RobotScenarioManagementException) e).code()).isEqualTo("SCENARIO_DRAFT_SOURCE_NOT_GENERATED");
+        verifyNoInteractions(plans, files, publisher);
+        verify(repository, never()).markPublished(any(), any(), any(), any());
+    }
+
+    @Test
     void publicationFailureNeverMarksVersionPublished() {
         StoredRobotScenarioVersion version = version(UUID.randomUUID(), RobotScenarioVersionPublicationStatus.DRAFT, "source");
         when(repository.findVersionById(PROJECT, version.id())).thenReturn(Optional.of(version));
@@ -130,7 +142,7 @@ class RobotScenarioManagementServiceTest {
         when(repository.findVersionById(PROJECT, draft.id())).thenReturn(Optional.of(draft));
         when(plans.parse(draft.robotPlanJson())).thenReturn(plan);
         when(files.generate(plan, catalog)).thenReturn(new GeneratedRobotScenario("ignored.robot", "source"));
-        when(publisher.publish(any())).thenReturn(new com.scholarmba.ai.robot.model.PublishedRobotSuite("scenario-x.robot", null));
+        when(publisher.publish(any())).thenReturn(new com.scholarmba.ai.robot.model.PublishedRobotSuite("scenario-x.robot", "a".repeat(64), 1));
         StoredRobotScenarioVersion published = new StoredRobotScenarioVersion(draft.id(), scenario.id(), PROJECT, 1,
                 "Description", draft.robotPlanJson(), "source", hash("source"), 3,
                 RobotScenarioVersionPublicationStatus.PUBLISHED, "scenario-x.robot", Instant.EPOCH, Instant.EPOCH);

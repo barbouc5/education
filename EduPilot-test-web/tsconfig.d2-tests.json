@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "strict": true, "types": ["node"] },
+  "angularCompilerOptions": { "strictTemplates": true },
+  "include": ["src/app/features/scenario-workbench/**/*.ts", "src/app/features/robot-catalog/**/*.ts"]
+}

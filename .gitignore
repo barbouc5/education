@@ -59,6 +59,10 @@ postgres-data/
 # Ephemeral integration environment secrets. The checked-in example deliberately
 # contains no credentials or key material.
 /.edupilot-secrets/
+# P3.7 design-proof secrets belong outside Git. Guard against accidental copies.
+**/p37-design-hmac/
+**/edupilot.robot.deterministic-preview.integrity-key
+**/edupilot.robot.deterministic-preview.integrity-previous-keys
 /integration/secrets/
 /integration/.env.integration
 /integration/.state.json

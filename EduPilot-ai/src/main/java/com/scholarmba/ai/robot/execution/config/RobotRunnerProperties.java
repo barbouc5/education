@@ -15,6 +15,7 @@ public class RobotRunnerProperties {
     private Duration connectTimeout = Duration.ofSeconds(3);
     private Duration readTimeout = Duration.ofSeconds(10);
     private Path testsDirectory = Path.of("../EduPilot-web/e2e/tests");
+    private Duration verifiedAuthorizationTtl = Duration.ofSeconds(30);
 
     public String getRunnerUrl() {
         return runnerUrl;
@@ -55,4 +56,7 @@ public class RobotRunnerProperties {
     public void setTestsDirectory(Path testsDirectory) {
         this.testsDirectory = testsDirectory;
     }
+
+    public Duration getVerifiedAuthorizationTtl() { return verifiedAuthorizationTtl; }
+    public void setVerifiedAuthorizationTtl(Duration value) { verifiedAuthorizationTtl = value; }
 }

@@ -44,7 +44,11 @@ public class RobotScenarioManagementController {
                 request.businessDescription(), request.planJson()));
     }
     @PostMapping("/{scenarioId}/versions/{versionId}/publish") public ScenarioVersionResponse publish(
-            @PathVariable UUID projectId, @PathVariable UUID scenarioId, @PathVariable UUID versionId) {
+            @PathVariable UUID projectId, @PathVariable UUID scenarioId, @PathVariable UUID versionId,
+            @RequestBody(required = false) com.fasterxml.jackson.databind.JsonNode body,
+            jakarta.servlet.http.HttpServletRequest request) {
+        com.scholarmba.ai.robot.scenario.preparation.ScenarioPreparationController.rejectIdentityHeaders(request);
+        if (body != null) throw new com.scholarmba.ai.robot.preview.PreviewException(400, "CLIENT_FIELD_FORBIDDEN");
         return ScenarioVersionResponse.from(service.publish(projectId, scenarioId, versionId));
     }
     @PostMapping("/{scenarioId}/archive") public ScenarioResponse archive(@PathVariable UUID projectId, @PathVariable UUID scenarioId) {

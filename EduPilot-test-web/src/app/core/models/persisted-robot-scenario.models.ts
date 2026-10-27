@@ -4,7 +4,7 @@ export type PersistedScenarioPublicationStatus = 'DRAFT' | 'PUBLISHED';
 export interface PersistedRobotScenario { id: string; projectId: string; businessName: string; status: PersistedScenarioStatus; createdAt: string; updatedAt: string; }
 export interface PersistedRobotScenarioVersionSummary { id: string; versionNumber: number; catalogConfigurationVersion: number; publicationStatus: PersistedScenarioPublicationStatus; publishedSuiteReference: string | null; publishedAt: string | null; createdAt: string; }
 export interface PersistedRobotScenarioVersion extends PersistedRobotScenarioVersionSummary {
-  scenarioId: string; projectId: string; businessDescription: string; robotPlanJson: string; robotSource: string; robotSourceSha256: string;
+  scenarioId: string; projectId: string; businessDescription: string; robotPlanJson: string; robotSource: string | null; robotSourceSha256: string | null;
 }
 export interface ScenarioDraftStep { keyword: string; arguments: string[]; }
 export interface ScenarioDraft { baseVersionId: string; businessDescription: string; name: string; steps: ScenarioDraftStep[]; }

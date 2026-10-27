@@ -77,10 +77,12 @@ class ResourceCertificationServiceTest {
         when(verification.verify(any())).thenReturn(new ResourceVerificationReport(true, List.of(), List.of(), List.of()));
         RobotRunnerProperties invalidKey = properties(); invalidKey.setSigningPrivateKey("not-base64");
         assertThatThrownBy(() -> new ResourceCertificationService(verification, invalidKey, new ObjectMapper()).certify(request()))
-                .isInstanceOf(ResourceVerificationUnavailableException.class);
+                .isInstanceOfSatisfying(ResourceVerificationUnavailableException.class,
+                        exception -> assertThat(exception.reason()).isEqualTo("signing_key_invalid"));
         RobotRunnerProperties missingDigest = properties(); missingDigest.setImageDigest("unconfigured");
         assertThatThrownBy(() -> new ResourceCertificationService(verification, missingDigest, new ObjectMapper()).certify(request()))
-                .isInstanceOf(ResourceVerificationUnavailableException.class);
+                .isInstanceOfSatisfying(ResourceVerificationUnavailableException.class,
+                        exception -> assertThat(exception.reason()).isEqualTo("image_digest_unconfigured"));
     }
     private RobotRunnerProperties properties() {
         try {

@@ -183,10 +183,11 @@ class BusinessUnderstandingValidatorTest {
                 "Vérifier le titre de la page des élèves.").status()).isEqualTo("COMPLETE");
     }
 
-    @Test void mappingBoundaryNeverInventsRobotKeyword() {
+    @Test void mappingBoundaryNeverInventsRobotKeywordWithoutCatalog() {
         var result = new BusinessToRobotMappingService().map(
                 new BusinessTestUnderstanding("Consulter", List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()), null);
-        assertThat(result.status()).isEqualTo("BLOCKED");
+        assertThat(result.status()).isEqualTo("NOT_EVALUATED");
+        assertThat(result.resolvedSteps()).isEmpty();
     }
 
     @Test void semanticPromptContainsNoRobotMappingField() {

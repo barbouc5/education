@@ -41,7 +41,7 @@ class RobotScenarioGenerationServiceTest {
         RobotSuitePublisher publisher = mock(RobotSuitePublisher.class);
         when(publisher.publish(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
             com.scholarmba.ai.robot.model.GeneratedRobotScenario generated = invocation.getArgument(0);
-            return new PublishedRobotSuite(generated.fileName(), java.nio.file.Path.of(generated.fileName()));
+            return new PublishedRobotSuite(generated.fileName(), "a".repeat(64), generated.robotSource().getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
         });
         service = new RobotScenarioGenerationService(
                 ollamaClient,

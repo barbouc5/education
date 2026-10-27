@@ -14,7 +14,11 @@ public class TestSpecificationExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<RobotScenarioErrorResponse> invalid() { return error(HttpStatus.BAD_REQUEST, "INVALID_BUSINESS_REQUEST", "La demande métier est invalide"); }
     @ExceptionHandler(ProjectRobotCatalogUnavailableException.class)
-    ResponseEntity<RobotScenarioErrorResponse> catalog() { return error(HttpStatus.CONFLICT, "PROJECT_ROBOT_CATALOG_UNAVAILABLE", "Le catalogue Robot du projet est indisponible"); }
+    ResponseEntity<RobotScenarioErrorResponse> catalog(ProjectRobotCatalogUnavailableException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new RobotScenarioErrorResponse(
+                "PROJECT_ROBOT_CATALOG_UNAVAILABLE", "Le catalogue Robot du projet est indisponible",
+                exception.catalogEligibilityStatus()));
+    }
     @ExceptionHandler(MalformedOllamaResponseException.class)
     ResponseEntity<RobotScenarioErrorResponse> malformed() { return error(HttpStatus.BAD_GATEWAY, "AI_RESPONSE_INVALID", "La réponse IA ne respecte pas le contrat de spécification"); }
     @ExceptionHandler(OllamaUnavailableException.class)

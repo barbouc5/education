@@ -21,7 +21,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V5 through V8 are exercised only on a disposable Testcontainers PostgreSQL instance. */
+/** Test-platform Flyway migrations and persistence constraints run only on disposable PostgreSQL. */
 @Testcontainers(disabledWithoutDocker = true)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RobotScenarioPersistenceRepositoryPostgresIntegrationTest {
@@ -146,6 +146,64 @@ class RobotScenarioPersistenceRepositoryPostgresIntegrationTest {
         assertThat(failed.exitCode()).isEqualTo(1);
         assertThat(failed.startedAt()).isEqualTo(queued.plusSeconds(1));
         assertThat(failed.finishedAt()).isEqualTo(queued.plusSeconds(2));
+    }
+
+    @Test
+    void persistsUnknownForStartingQueuedAndRunningWithoutInventingStartTime() {
+        StoredRobotScenario scenario = scenario("Ambiguous Runner start");
+        StoredRobotScenarioVersion version = version(scenario, 1);
+        Instant queued = Instant.parse("2026-10-17T12:00:00Z");
+        Instant ambiguousAt = queued.plusSeconds(5);
+
+        StoredRobotExecution starting = repository.claimExecution(UUID.randomUUID(), version.id(), PROJECT,
+                ENVIRONMENT, "starting-" + UUID.randomUUID(), queued);
+        StoredRobotExecution unknownStarting = repository.markUnknownWithRunnerExecution(PROJECT, starting.id(),
+                starting.id(), "ambiguous", ambiguousAt).orElseThrow();
+        assertThat(unknownStarting.status()).isEqualTo(RobotExecutionStatus.UNKNOWN);
+        assertThat(unknownStarting.startedAt()).isNull();
+        assertThat(unknownStarting.finishedAt()).isEqualTo(ambiguousAt);
+        assertThat(repository.findExecution(PROJECT, starting.id())).contains(unknownStarting);
+
+        StoredRobotExecution claimedQueued = repository.claimExecution(UUID.randomUUID(), version.id(), PROJECT,
+                ENVIRONMENT, "queued-" + UUID.randomUUID(), queued.plusSeconds(10));
+        StoredRobotExecution queuedExecution = repository.bindRunnerExecution(PROJECT, claimedQueued.id(),
+                claimedQueued.id()).orElseThrow();
+        StoredRobotExecution unknownQueued = repository.markUnknownWithRunnerExecution(PROJECT, queuedExecution.id(),
+                queuedExecution.id(), "ambiguous", queued.plusSeconds(15)).orElseThrow();
+        assertThat(unknownQueued.status()).isEqualTo(RobotExecutionStatus.UNKNOWN);
+        assertThat(unknownQueued.startedAt()).isNull();
+
+        StoredRobotExecution claimedRunning = repository.claimExecution(UUID.randomUUID(), version.id(), PROJECT,
+                ENVIRONMENT, "running-" + UUID.randomUUID(), queued.plusSeconds(20));
+        repository.bindRunnerExecution(PROJECT, claimedRunning.id(), claimedRunning.id()).orElseThrow();
+        StoredRobotExecution running = repository.transitionExecution(PROJECT, claimedRunning.id(),
+                RobotExecutionStatus.RUNNING, queued.plusSeconds(21), null, null, null);
+        StoredRobotExecution unknownRunning = repository.markUnknownWithRunnerExecution(PROJECT, running.id(),
+                running.id(), "ambiguous", queued.plusSeconds(25)).orElseThrow();
+        assertThat(unknownRunning.status()).isEqualTo(RobotExecutionStatus.UNKNOWN);
+        assertThat(unknownRunning.startedAt()).isEqualTo(queued.plusSeconds(21));
+        assertThat(unknownRunning.finishedAt()).isEqualTo(queued.plusSeconds(25));
+    }
+
+    @Test
+    void rejectsUnknownWithFinishBeforeQueueOrBeforeKnownStart() {
+        StoredRobotScenario scenario = scenario("Invalid UNKNOWN timestamps");
+        StoredRobotScenarioVersion version = version(scenario, 1);
+        Instant queued = Instant.parse("2026-10-17T12:00:00Z");
+        StoredRobotExecution starting = repository.claimExecution(UUID.randomUUID(), version.id(), PROJECT,
+                ENVIRONMENT, "bad-queued-" + UUID.randomUUID(), queued);
+
+        assertThatThrownBy(() -> repository.markUnknownWithRunnerExecution(PROJECT, starting.id(), starting.id(),
+                "ambiguous", queued.minusSeconds(1))).isInstanceOf(DataIntegrityViolationException.class);
+
+        StoredRobotExecution runningClaim = repository.claimExecution(UUID.randomUUID(), version.id(), PROJECT,
+                ENVIRONMENT, "bad-started-" + UUID.randomUUID(), queued.plusSeconds(10));
+        repository.bindRunnerExecution(PROJECT, runningClaim.id(), runningClaim.id()).orElseThrow();
+        repository.transitionExecution(PROJECT, runningClaim.id(), RobotExecutionStatus.RUNNING,
+                queued.plusSeconds(11), null, null, null);
+        assertThatThrownBy(() -> repository.markUnknownWithRunnerExecution(PROJECT, runningClaim.id(),
+                runningClaim.id(), "ambiguous", queued.plusSeconds(10)))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

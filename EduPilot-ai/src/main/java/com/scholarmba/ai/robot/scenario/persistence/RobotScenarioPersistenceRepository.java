@@ -114,7 +114,27 @@ public class RobotScenarioPersistenceRepository {
                 """, this::version, projectId, scenarioId);
     }
 
-    /** The only legal mutation of a draft version is its one-way publication transition. */
+    public boolean hasDeterministicProvenance(UUID projectId, UUID versionId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM edupilot_test.test_robot_scenario_provenance WHERE project_id = ? AND version_id = ?)",
+                Boolean.class, projectId, versionId));
+    }
+
+    /** Legacy execution must never accept an opaque reference owned by a deterministic published version. */
+    public boolean isPublishedDeterministicSuiteReference(UUID projectId, String suiteReference) {
+        if (projectId == null || suiteReference == null) return false;
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM edupilot_test.test_robot_scenario_version v
+                      JOIN edupilot_test.test_robot_scenario_provenance p
+                        ON p.project_id = v.project_id AND p.version_id = v.id
+                     WHERE v.project_id = ? AND v.publication_status = 'PUBLISHED'
+                       AND v.published_suite_reference = ?
+                )
+                """, Boolean.class, projectId, suiteReference));
+    }
+
+    /** Publication metadata transition; source preparation uses its dedicated transactional repository. */
     public Optional<StoredRobotScenarioVersion> markPublished(UUID projectId, UUID versionId,
                                                                String suiteReference, Instant publishedAt) {
         int changed = jdbc.update("""
@@ -180,6 +200,19 @@ public class RobotScenarioPersistenceRepository {
                    SET status = 'UNKNOWN', finished_at = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP
                  WHERE id = ? AND project_id = ? AND status IN ('STARTING','QUEUED','RUNNING')
                 """, at.atOffset(ZoneOffset.UTC), message, executionId, projectId);
+        return changed == 1 ? findExecution(projectId, executionId) : Optional.empty();
+    }
+
+    /** Deterministic requests use their durable claim id as Runner id, allowing report correlation after an ambiguous HTTP response. */
+    public Optional<StoredRobotExecution> markUnknownWithRunnerExecution(UUID projectId, UUID executionId,
+            UUID runnerExecutionId, String message, Instant at) {
+        int changed = jdbc.update("""
+                UPDATE edupilot_test.test_robot_execution
+                   SET status = 'UNKNOWN', runner_execution_id = COALESCE(runner_execution_id, ?),
+                       finished_at = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND project_id = ? AND status IN ('STARTING','QUEUED','RUNNING')
+                   AND (runner_execution_id IS NULL OR runner_execution_id = ?)
+                """, runnerExecutionId, at.atOffset(ZoneOffset.UTC), message, executionId, projectId, runnerExecutionId);
         return changed == 1 ? findExecution(projectId, executionId) : Optional.empty();
     }
 
@@ -291,6 +324,13 @@ public class RobotScenarioPersistenceRepository {
                 SELECT * FROM edupilot_test.test_robot_execution_report
                  WHERE execution_id = ? ORDER BY created_at, report_type
                 """, this::report, executionId);
+    }
+
+    public Optional<StoredRobotExecutionReport> findReport(UUID executionId, RobotExecutionReportType reportType) {
+        return jdbc.query("""
+                SELECT * FROM edupilot_test.test_robot_execution_report
+                 WHERE execution_id = ? AND report_type = ?
+                """, this::report, executionId, reportType.name()).stream().findFirst();
     }
 
     private StoredRobotScenario scenario(ResultSet rs, int row) throws SQLException {

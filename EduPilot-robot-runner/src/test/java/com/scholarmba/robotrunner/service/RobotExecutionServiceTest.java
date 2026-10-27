@@ -70,6 +70,9 @@ class RobotExecutionServiceTest {
     @Test
     void mapsDockerExitCodesTimeoutAndLaunchErrors() {
         assertFinalStatus((id, suite, baseUrl, results) -> success(), ExecutionStatus.PASSED, 0);
+        // 86 remains a Robot failure count on the historical path, not a verified-bootstrap error.
+        assertFinalStatus((id, suite, baseUrl, results) -> new DockerExecutionResult(86, false, "86 failures"),
+                ExecutionStatus.FAILED, 86);
         assertFinalStatus(
                 (id, suite, baseUrl, results) -> new DockerExecutionResult(3, false, "failure"),
                 ExecutionStatus.FAILED,

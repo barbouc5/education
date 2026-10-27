@@ -1,19 +1,45 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { ActivatedRouteSnapshot, Router, Routes, UrlTree } from '@angular/router';
 
-import { ScenariosComponent } from './features/scenarios/scenarios.component';
+import { ScenarioWorkflowCenterComponent } from './features/scenarios/scenario-workflow-center.component';
 import { ProjectsComponent } from './features/projects/projects.component';
 import { RobotCatalogComponent } from './features/robot-catalog/robot-catalog.component';
-import { ScenarioLibraryComponent } from './features/scenario-library/scenario-library.component';
 import { ExecutionHistoryComponent } from './features/execution-history/execution-history.component';
 import { ExecutionComparisonComponent } from './features/execution-comparison/execution-comparison.component';
+import { ScenarioVersionComponent } from './features/scenario-library/scenario-version.component';
+import { ExecutionDetailComponent } from './features/versioned-executions/execution-detail.component';
+
+type CompatibilityRoute = Pick<ActivatedRouteSnapshot, 'queryParams' | 'fragment'>;
+
+/** Preserve query context from legacy Preview links while entering the unified workflow. */
+export function previewCompatibilityRedirect(route: CompatibilityRoute): UrlTree {
+  return compatibilityScenarioUrl(route, true);
+}
+
+/** Preserve project/scenario/version context from legacy library links. */
+export function libraryCompatibilityRedirect(route: CompatibilityRoute): UrlTree {
+  return compatibilityScenarioUrl(route, false);
+}
+
+function compatibilityScenarioUrl(route: CompatibilityRoute, previewMode: boolean): UrlTree {
+  const queryParams = { ...(route.queryParams ?? {}) };
+  if (previewMode) queryParams['mode'] = 'ai';
+  return inject(Router).createUrlTree(['/scenarios'], {
+    queryParams,
+    fragment: route.fragment ?? undefined
+  });
+}
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'scenarios' },
-  { path: 'scenarios', component: ScenariosComponent, title: 'Scénarios Robot | EduPilot Test' },
+  { path: 'scenarios', component: ScenarioWorkflowCenterComponent, title: 'Scénarios | EduPilot Test' },
+  { path: 'scenario-workbench/new', pathMatch: 'full', redirectTo: previewCompatibilityRedirect },
   { path: 'projects', component: ProjectsComponent, title: 'Projets | EduPilot Test' },
   { path: 'robot-catalog', component: RobotCatalogComponent, title: 'Catalogues Robot | EduPilot Test' },
-  { path: 'scenario-library', component: ScenarioLibraryComponent, title: 'Scénarios versionnés | EduPilot Test' },
+  { path: 'scenario-library', pathMatch: 'full', redirectTo: libraryCompatibilityRedirect },
+  { path: 'scenario-library/:scenarioId/versions/:versionId', component: ScenarioVersionComponent, title: 'Version du scénario | EduPilot Test' },
   { path: 'execution-history/compare', component: ExecutionComparisonComponent, title: 'Comparaison des exécutions | EduPilot Test' },
+  { path: 'execution-history/:executionId', component: ExecutionDetailComponent, title: 'Détail de l’exécution | EduPilot Test' },
   { path: 'execution-history', component: ExecutionHistoryComponent, title: 'Historique des exécutions | EduPilot Test' },
   { path: '**', redirectTo: 'scenarios' }
 ];

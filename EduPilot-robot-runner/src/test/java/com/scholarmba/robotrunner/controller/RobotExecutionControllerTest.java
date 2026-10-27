@@ -9,6 +9,8 @@ import com.scholarmba.robotrunner.service.RobotExecutionService;
 import com.scholarmba.robotrunner.service.ResourceVerificationService;
 import com.scholarmba.robotrunner.service.ResourceCertificationService;
 import com.scholarmba.robotrunner.model.ResourceVerificationReport;
+import com.scholarmba.robotrunner.model.VerifiedExecutionRequest;
+import com.scholarmba.robotrunner.service.VerifiedBundleException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
@@ -59,6 +61,10 @@ class RobotExecutionControllerTest {
         mockMvc.perform(get("/api/executions/" + UUID.randomUUID())
                         .header(SharedTokenAuthenticationFilter.TOKEN_HEADER, "wrong"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/executions/verified")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @Test
@@ -77,6 +83,25 @@ class RobotExecutionControllerTest {
                 .andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.status").value("QUEUED"));
         verify(service).start("demo.robot", "http://web");
+    }
+
+    @Test
+    void returnsStructuredBadRequestWhenVerifiedBundleIsRejectedBeforeQueueing() throws Exception {
+        when(service.startVerified(any(VerifiedExecutionRequest.class))).thenThrow(
+                new VerifiedBundleException("suite_capture", "FILE_DIGEST_MISMATCH", "Verified file digest mismatch"));
+        String request = """
+                {"schemaVersion":1,"authorizationId":"%s","issuedAt":"2026-10-24T05:00:00Z",
+                 "expiresAt":"2026-10-24T05:00:30Z","suiteReference":"scenario.robot",
+                 "suiteSha256":"%s","suiteBytes":265,
+                 "resources":[{"relativePath":"common.robot","sha256":"%s"}],
+                 "imageDigest":"sha256:%s","baseUrl":"http://web","signature":"%s"}
+                """.formatted(UUID.randomUUID(), "a".repeat(64), "b".repeat(64), "f".repeat(64), "c".repeat(64));
+
+        mockMvc.perform(post("/api/executions/verified")
+                        .header(SharedTokenAuthenticationFilter.TOKEN_HEADER, TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VERIFIED_BUNDLE_REJECTED"));
     }
 
     @Test

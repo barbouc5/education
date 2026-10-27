@@ -37,7 +37,7 @@ public class RobotCatalogPhysicalProofService {
             long actual = writes.lockProjectVersion(projectId).orElseThrow(() -> new CertificationException("PROJECT_NOT_FOUND"));
             if (actual != expectedConfigurationVersion) throw new CertificationException("CONFIGURATION_VERSION_CONFLICT");
             ProjectRobotCatalogAdminView current = read.load(projectId);
-            Map<String, Object> manifest = RobotCatalogCertificationService.manifest(current);
+            Map<String, Object> manifest = RobotCatalogManifestFactory.from(current);
             CertificationRepository.StoredCertification stored = certifications.findCurrent(projectId, actual)
                     .orElseThrow(() -> new CertificationException("CURRENT_CERTIFICATION_NOT_FOUND"));
             if (!stored.expiresAt().isAfter(Instant.now()) || !verifier.hash(manifest).equals(stored.manifestHash()))

@@ -64,6 +64,25 @@ class RunnerAiCryptographicInteropTest {
                 .isInstanceOf(CertificationVerifier.CertificationRejected.class);
     }
 
+    @Test void verifiedExecutionHmacCanonicalFormIsIdenticalAcrossAiAndRunner() {
+        String secret = "interop-runner-secret";
+        UUID authorization = UUID.randomUUID();
+        java.time.Instant issued = java.time.Instant.parse("2026-10-22T12:00:00Z");
+        var resources = List.of(new com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionSpec.ResourceExpectation(
+                "nested/common.robot", "b".repeat(64)));
+        var unsigned = new com.scholarmba.ai.robot.execution.dto.VerifiedRobotExecutionRequest(1, authorization,
+                issued, issued.plusSeconds(30), "scenario.robot", "a".repeat(64), 42, resources,
+                DIGEST, "http://web", "");
+        String signature = com.scholarmba.ai.robot.execution.client.VerifiedRequestSignature.sign(unsigned, secret);
+        var runnerRequest = new com.scholarmba.robotrunner.model.VerifiedExecutionRequest(1, authorization,
+                issued, issued.plusSeconds(30), "scenario.robot", "a".repeat(64), 42,
+                List.of(new com.scholarmba.robotrunner.model.VerifiedExecutionRequest.ResourceExpectation(
+                        "nested/common.robot", "b".repeat(64))), DIGEST, "http://web", signature);
+
+        assertThat(com.scholarmba.robotrunner.service.VerifiedRequestSignature.valid(runnerRequest, secret)).isTrue();
+        assertThat(com.scholarmba.robotrunner.service.VerifiedRequestSignature.valid(runnerRequest, "other-secret")).isFalse();
+    }
+
     private void assertRejected(CertificationVerifier verifier, RunnerCertification value, ResourceCertificationRequest request, Map<String, Object> manifest) {
         assertThatThrownBy(() -> verifier.verify(value, PROJECT, 7, request.nonce(), manifest)).isInstanceOf(CertificationVerifier.CertificationRejected.class);
     }

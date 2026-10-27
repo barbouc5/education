@@ -1,7 +1,5 @@
-import { Component, OnInit } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, inject, OnInit } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { TestEnvironment, TestProject } from './core/models/project.models';
 import { ProjectContextService } from './core/services/project-context.service';
 
 interface TestPlatformNavItem {
@@ -10,27 +8,25 @@ interface TestPlatformNavItem {
   enabled: boolean;
 }
 
+export const TEST_PLATFORM_NAVIGATION: TestPlatformNavItem[] = [
+  { label: 'Scénarios', route: '/scenarios', enabled: true },
+  { label: 'Historique', route: '/execution-history', enabled: true },
+  { label: 'Projets', route: '/projects', enabled: true },
+  { label: 'Catalogues Robot', route: '/robot-catalog', enabled: true },
+  { label: 'Campagnes', route: '/campaigns', enabled: false },
+  { label: 'Modeler', route: '/modeler', enabled: false }
+];
+
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [FormsModule, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet],
   template: `
     <header class="topbar">
       <a class="brand" routerLink="/scenarios" aria-label="Accueil EduPilot Test">
         <span class="brand-mark">ET</span>
         <span><strong>EduPilot Test</strong><small>Plateforme BA</small></span>
       </a>
-      <div class="context-selector" aria-label="Contexte de test">
-        <select aria-label="Projet courant" [ngModel]="selectedProject?.id" (ngModelChange)="changeProject($event)">
-          @for (project of projects; track project.id) { <option [value]="project.id">{{ project.name }}</option> }
-        </select>
-        <select aria-label="Environnement courant" [ngModel]="selectedEnvironment?.id"
-          (ngModelChange)="changeEnvironment($event)">
-          @for (environment of environments; track environment.id) {
-            <option [value]="environment.id">{{ environment.code }}</option>
-          }
-        </select>
-      </div>
       <nav aria-label="Navigation principale">
         @for (item of navigation; track item.route) {
           @if (item.enabled) {
@@ -45,33 +41,10 @@ interface TestPlatformNavItem {
   `
 })
 export class AppComponent implements OnInit {
-  readonly navigation: TestPlatformNavItem[] = [
-    { label: 'Scénarios', route: '/scenarios', enabled: true },
-    { label: 'Scénarios versionnés', route: '/scenario-library', enabled: true },
-    { label: 'Historique', route: '/execution-history', enabled: true },
-    { label: 'Projets', route: '/projects', enabled: true },
-    { label: 'Catalogues Robot', route: '/robot-catalog', enabled: true },
-    { label: 'Campagnes', route: '/campaigns', enabled: false },
-    { label: 'Modeler', route: '/modeler', enabled: false }
-  ];
-
-  projects: TestProject[] = [];
-  environments: TestEnvironment[] = [];
-  selectedProject?: TestProject;
-  selectedEnvironment?: TestEnvironment;
-
-  constructor(private readonly context: ProjectContextService) {}
+  readonly navigation = TEST_PLATFORM_NAVIGATION;
+  private readonly context = inject(ProjectContextService);
 
   ngOnInit(): void {
-    this.context.projects$.subscribe((items) => this.projects = items);
-    this.context.environments$.subscribe((items) => this.environments = items);
-    this.context.project$.subscribe((item) => this.selectedProject = item);
-    this.context.environment$.subscribe((item) => this.selectedEnvironment = item);
     this.context.load();
-  }
-
-  changeProject(id: string): void { this.context.selectProject(this.projects.find((item) => item.id === id)); }
-  changeEnvironment(id: string): void {
-    this.context.selectEnvironment(this.environments.find((item) => item.id === id));
   }
 }
