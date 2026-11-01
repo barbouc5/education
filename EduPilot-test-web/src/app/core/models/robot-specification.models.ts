@@ -72,7 +72,7 @@ export interface RobotPlanAssemblyIssue {
 export interface RobotPlanStepTrace {
   businessStepIndex: number;
   robotStepIndex: number;
-  capabilityType: BusinessCapabilityType;
+  capabilityType: BusinessCapabilityType | null;
   keywordName: string;
   ruleId: string;
   assertionReferences: BusinessAssertionReference[];

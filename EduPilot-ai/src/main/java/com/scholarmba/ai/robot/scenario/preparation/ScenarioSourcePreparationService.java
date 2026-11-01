@@ -39,7 +39,7 @@ public class ScenarioSourcePreparationService {
         String requestHash = codec.hash(new PreparationCommand(project, scenario, version, validationId, actor, expectedHash));
         String source = generator.generate(draft.assembly().plan(), draft.catalog()).robotSource();
         byte[] bytes = source.getBytes(StandardCharsets.UTF_8); String hash = sha256(bytes);
-        var existing = repository.preparation(project, version);
+        var existing = repository.preparation(project, version, draft.contentHash());
         if (existing.isPresent()) {
             var row = existing.orElseThrow(); var p = row.preparation();
             if (!codec.hash(p).equals(row.integrityHash())) throw new PreviewException(409, "SOURCE_PREPARATION_INTEGRITY_INVALID");

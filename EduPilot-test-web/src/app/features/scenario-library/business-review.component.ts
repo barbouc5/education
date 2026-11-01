@@ -47,7 +47,9 @@ import { ScenarioVersionMutationGate } from './scenario-version-mutation-gate';
             <h4>Conception déterministe persistée</h4>
             <p>{{ evidence.scenarioName }} · Preuve de conception, schéma {{ evidence.schemaVersion }}.</p>
             <ol>@for (step of evidence.structuredSteps; track $index) { <li>{{ step.capability }}<pre>{{ step.parameters | json }}</pre></li> }</ol>
-            <p>La validation métier ne requiert pas de certification physique pour une preuve logique de schéma 2.</p>
+            @if (evidence.schemaVersion === 3) {
+              <p>Associations humaines au catalogue V4. La compilation signée ne remplace pas votre validation métier. La certification physique reste contrôlée par le serveur.</p>
+            } @else { <p>La validation métier ne requiert pas de certification physique pour une preuve logique de schéma 2.</p> }
           }
           <h4>RobotPlan de cette revue</h4><p>{{ review.plan.name }}</p>
           <ol class="review-plan">@for (step of review.plan.steps; track $index) { <li><code>{{ step.keyword }}</code> — {{ step.arguments.join(', ') || 'Sans argument' }}</li> }</ol>
@@ -61,7 +63,7 @@ import { ScenarioVersionMutationGate } from './scenario-version-mutation-gate';
           <details><summary>Preuve persistée retournée, traces et diagnostics disponibles</summary><pre>{{ evidence | json }}</pre></details>
           <p>Les diagnostics de mapping absents de la preuve ne sont pas reconstruits. Aucune nouvelle analyse IA n’est effectuée.</p>
           } @if (review.deterministicProvenance; as evidence) {
-            <p>Preview d’origine : {{ evidence.id }} · Catalogue logique : {{ evidence.catalogHash }}.</p>
+            <p>Preview d’origine : {{ evidence.id }} · Empreinte catalogue : {{ evidence.catalogHash }}.</p>
             <p>Cette preuve de conception ne constitue pas une certification physique V4 courante.</p>
             <details><summary>Preuve de conception persistée</summary><pre>{{ evidence | json }}</pre></details>
           }

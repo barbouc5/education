@@ -85,7 +85,7 @@ class DeterministicVersionPostgresIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo("edupilot_deterministic_version_test");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.schemata WHERE schema_name='edupilot_test'", Integer.class))
                 .as("Never run against an existing application schema").isZero();
-        flyway("14").migrate();
+        flyway("20").migrate();
         manager = new DataSourceTransactionManager(source); transactions = new TransactionTemplate(manager);
         jdbc.update("UPDATE edupilot_test.test_project SET configuration_version=4 WHERE id=?", PROJECT);
         markFixtureCatalogValidated(4);
@@ -142,7 +142,7 @@ class DeterministicVersionPostgresIntegrationTest {
         var published = publication.publish(PROJECT, v1.scenarioId(), v1.versionId());
         v1File = artifacts.resolve(published.publishedSuiteReference()); v1Artifact = Files.readAllBytes(v1File);
         var before = snapshotAll();
-        assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway(null).migrate().migrationsExecuted).isEqualTo(2);
         assertThat(snapshotAll()).isEqualTo(before);
         assertThat(lineage.find(PROJECT, v1.scenarioId(), v1.versionId())).isEmpty();
         jdbc.update("UPDATE edupilot_test.test_project SET configuration_version=5 WHERE id=?", PROJECT);
@@ -199,7 +199,7 @@ class DeterministicVersionPostgresIntegrationTest {
     private DeterministicVersionDraftRequest request(UUID preview) { return new DeterministicVersionDraftRequest(preview, v1.versionId(), "Current V2"); }
     private List<String> snapshotAll() {
         var result = new ArrayList<String>();
-        var tables = jdbc.queryForList("SELECT tablename FROM pg_tables WHERE schemaname='edupilot_test' AND tablename NOT IN ('flyway_schema_history','test_robot_scenario_version_lineage') ORDER BY tablename", String.class);
+        var tables = jdbc.queryForList("SELECT tablename FROM pg_tables WHERE schemaname='edupilot_test' AND tablename NOT IN ('flyway_schema_history','test_robot_scenario_version_lineage','test_robot_structured_edit','test_robot_finalization_work','test_robot_finalization_history','test_robot_finalization_proposal') ORDER BY tablename", String.class);
         for (String table : tables) result.add(jdbc.queryForObject("SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]'::jsonb)::text FROM edupilot_test." + table + " t", String.class));
         return result;
     }
@@ -433,6 +433,298 @@ class DeterministicVersionPostgresIntegrationTest {
             assertThat(creator.get(15, TimeUnit.SECONDS)).isEqualTo("SCENARIO_ARCHIVED");
         } finally { finish.countDown(); }
         assertThat(transactions.execute(status -> previews.lock(PROJECT, id).orElseThrow()).consumedAt()).isNull();
+    }
+
+    private StructuredScenarioVersionService editor() {
+        ProjectAuthorizationService permissions = (actor, project, permission) -> {
+            if (!PROJECT.equals(project) || !ACTOR.equals(actor)) throw new PreviewException(403, "PROJECT_PERMISSION_DENIED");
+        };
+        var origins = new com.scholarmba.ai.robot.scenario.provenance.ScenarioProvenanceService(() -> ACTOR,
+                permissions, new TestProjectRepository(jdbc), scenarios, preparation, codec, mac, proofs);
+        var service=new StructuredScenarioVersionService(verifier, origins, scenarios, preparation, lineage, validation,
+                previewService, creation, previews, proofs, semantic, new RobotCapabilityRegistry(), new RobotPlanValidator(), codec, jdbc);
+        service.setHumanPreviews(humanPreviews());return proxy(service);
+    }
+    private DraftScenarioCreationService.DraftReceipt publishedTitleScenario() {
+        var p=previewService.create(PROJECT, new DeterministicPreviewRequest("Afficher les élèves", "Afficher les élèves et vérifier le titre",
+                List.of(new DeterministicPreviewRequest.Step(BusinessCapabilityType.NAVIGATION, Map.of("route","/eleves")),
+                        new DeterministicPreviewRequest.Step(BusinessCapabilityType.PAGE_TITLE_VERIFICATION, Map.of("expectedTitle","élèves")))));
+        var draft=oldCreation.create(PROJECT,new DeterministicDraftRequest(p.previewId(),"Title fixture", "Afficher les élèves et vérifier le titre"));
+        var review=business.review(PROJECT,draft.scenarioId(),draft.versionId());
+        var approval=business.validate(PROJECT,draft.scenarioId(),draft.versionId(),review.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,draft.scenarioId(),draft.versionId(),approval.id(),review.contentHash());
+        publication.publish(PROJECT,draft.scenarioId(),draft.versionId());
+        return draft;
+    }
+    private StructuredScenarioVersionService.Command editCommand(String token, com.scholarmba.ai.robot.model.RobotPlan plan) {
+        return new StructuredScenarioVersionService.Command(token,UUID.randomUUID().toString(),plan);
+    }
+    private com.scholarmba.ai.robot.model.RobotPlan titlePlan(StructuredScenarioVersionService.EditView view, String title) {
+        return new com.scholarmba.ai.robot.model.RobotPlan("1.0",view.plan().name(),List.of(view.plan().steps().get(0),
+                new com.scholarmba.ai.robot.model.RobotStep("Verifier le titre de page",List.of(title))));
+    }
+    @Test void structuredDerivationEditingAndRepreparationRetainOldEvidenceAndPublishIndependently() {
+        var service=editor(); var source=publishedTitleScenario();
+        var original=scenarios.findVersionById(PROJECT,source.versionId()).orElseThrow();
+        var originalProof=transactions.execute(t->preparation.provenance(PROJECT,source.versionId()).orElseThrow());
+        var base=service.read(PROJECT,source.scenarioId(),source.versionId());
+        var command=editCommand(base.editToken(),null);
+        var child=service.derive(PROJECT,source.scenarioId(),source.versionId(),command);
+        assertThat(child.versionNumber()).isEqualTo(2);
+        assertThat(service.derive(PROJECT,source.scenarioId(),source.versionId(),command)).isEqualTo(child);
+        assertThat(preparation.validations(PROJECT,child.versionId())).isEmpty();
+        var edit=service.read(PROJECT,source.scenarioId(),child.versionId());
+        assertThat(edit.sourceVersionId()).isEqualTo(source.versionId());
+        var oldReview=business.review(PROJECT,source.scenarioId(),child.versionId());
+        var oldApproval=business.validate(PROJECT,source.scenarioId(),child.versionId(),oldReview.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,source.scenarioId(),child.versionId(),oldApproval.id(),oldReview.contentHash());
+        var savedCommand=editCommand(edit.editToken(),titlePlan(edit,"Eleves | Scholar MBA"));
+        var saved=service.save(PROJECT,source.scenarioId(),child.versionId(),savedCommand);
+        assertThat(service.save(PROJECT,source.scenarioId(),child.versionId(),savedCommand)).isEqualTo(saved);
+        assertThat(saved.origin()).isEqualTo("STRUCTURED_EDIT");
+        assertThat(saved.plan().steps().get(1).arguments()).containsExactly("Eleves | Scholar MBA");
+        assertThat(scenarios.findVersionById(PROJECT,child.versionId()).orElseThrow().robotSource()).isNull();
+        assertThat(preparation.preparation(PROJECT,child.versionId())).isEmpty();
+        var review=business.review(PROJECT,source.scenarioId(),child.versionId());
+        assertThat(review.contentHash()).isNotEqualTo(oldReview.contentHash());
+        assertPreviewCode(()->sourcePreparation.prepare(PROJECT,source.scenarioId(),child.versionId(),oldApproval.id(),review.contentHash()),"BUSINESS_VALIDATION_STALE");
+        var approval=business.validate(PROJECT,source.scenarioId(),child.versionId(),review.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,source.scenarioId(),child.versionId(),approval.id(),review.contentHash());
+        assertThat(preparation.validations(PROJECT,child.versionId())).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_source_preparation WHERE version_id=?",Integer.class,child.versionId())).isEqualTo(2);
+        var published=publication.publish(PROJECT,source.scenarioId(),child.versionId());
+        assertThat(published.robotSource()).contains("Verifier le titre de page    Eleves | Scholar MBA");
+        assertThat(published.publishedSuiteReference()).isNotEqualTo(original.publishedSuiteReference());
+        assertThat(scenarios.findVersionById(PROJECT,source.versionId()).orElseThrow()).isEqualTo(original);
+        var unchangedProof=transactions.execute(t->preparation.provenance(PROJECT,source.versionId()).orElseThrow());
+        assertThat(unchangedProof).isEqualTo(originalProof);
+        assertPreviewCode(()->service.save(PROJECT,source.scenarioId(),source.versionId(),editCommand(base.editToken(),base.plan())),"SCENARIO_VERSION_NOT_DRAFT");
+        var admission=new com.scholarmba.ai.robot.scenario.execution.ScenarioExecutionAdmissionService(verifier,preparation,
+                new ScenarioPublicationRepository(jdbc,codec),storage,codec,certificationProperties,certifications);
+        var first=transactions.execute(t->admission.admit(PROJECT,source.scenarioId(),source.versionId()));
+        var second=transactions.execute(t->admission.admit(PROJECT,source.scenarioId(),child.versionId()));
+        assertThat(first.suiteReference()).isNotEqualTo(second.suiteReference());
+    }
+    @Test void structuredEditsRejectStaleCommandsChangedKeywordsUnsafeArgumentsAndForeignScope() throws Exception {
+        var service=editor(); var source=publishedTitleScenario(); var base=service.read(PROJECT,source.scenarioId(),source.versionId());
+        var child=service.derive(PROJECT,source.scenarioId(),source.versionId(),editCommand(base.editToken(),null));
+        var view=service.read(PROJECT,source.scenarioId(),child.versionId());
+        var results=race(()->service.save(PROJECT,source.scenarioId(),child.versionId(),editCommand(view.editToken(),titlePlan(view,"First title"))),
+                ()->service.save(PROJECT,source.scenarioId(),child.versionId(),editCommand(view.editToken(),titlePlan(view,"Second title"))));
+        assertThat(results.stream().filter(StructuredScenarioVersionService.EditView.class::isInstance).count()).isEqualTo(1);
+        assertThat(results).contains("SCENARIO_EDIT_STALE");
+        var current=service.read(PROJECT,source.scenarioId(),child.versionId());
+        var bad=new com.scholarmba.ai.robot.model.RobotPlan("1.0",current.plan().name(),List.of(
+                new com.scholarmba.ai.robot.model.RobotStep("Run Process",List.of("command")),current.plan().steps().get(1)));
+        assertPreviewCode(()->service.save(PROJECT,source.scenarioId(),child.versionId(),editCommand(current.editToken(),bad)),"STRUCTURED_STEPS_IMMUTABLE");
+        for (String unsafe:List.of("${TITLE}","Title  injected","Title\nInjected","Title\tInjected"))
+            assertThatThrownBy(()->service.save(PROJECT,source.scenarioId(),child.versionId(),editCommand(current.editToken(),titlePlan(current,unsafe)))).isInstanceOf(RuntimeException.class);
+        assertPreviewCode(()->service.read(UUID.randomUUID(),source.scenarioId(),child.versionId()),"PROJECT_PERMISSION_DENIED");
+        assertPreviewCode(()->service.read(PROJECT,UUID.randomUUID(),child.versionId()),"SCENARIO_NOT_FOUND");
+        assertThatThrownBy(()->jdbc.update("DELETE FROM edupilot_test.test_robot_structured_edit WHERE version_id=?",child.versionId())).isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+    @Test void structuredDerivationAllocatesUniqueNumbersConcurrently() throws Exception {
+        var service=editor(); var source=publishedTitleScenario(); var base=service.read(PROJECT,source.scenarioId(),source.versionId());
+        var results=race(()->service.derive(PROJECT,source.scenarioId(),source.versionId(),editCommand(base.editToken(),null)),
+                ()->service.derive(PROJECT,source.scenarioId(),source.versionId(),editCommand(base.editToken(),null)));
+        var a=(DraftScenarioCreationService.DraftReceipt)results.get(0); var b=(DraftScenarioCreationService.DraftReceipt)results.get(1);
+        assertThat(Set.of(a.versionNumber(),b.versionNumber())).containsExactlyInAnyOrder(2,3);
+    }
+
+    @Test void aDurablePublicationReservationPreventsStructuredEdits() {
+        var service=editor(); var source=publishedTitleScenario(); var base=service.read(PROJECT,source.scenarioId(),source.versionId());
+        var child=service.derive(PROJECT,source.scenarioId(),source.versionId(),editCommand(base.editToken(),null));
+        var edit=service.read(PROJECT,source.scenarioId(),child.versionId());
+        var review=business.review(PROJECT,source.scenarioId(),child.versionId());
+        var approval=business.validate(PROJECT,source.scenarioId(),child.versionId(),review.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,source.scenarioId(),child.versionId(),approval.id(),review.contentHash());
+        var broken=org.mockito.Mockito.mock(RobotSuiteStorage.class);
+        org.mockito.Mockito.when(broken.publishStable(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new com.scholarmba.ai.robot.exception.RobotSuitePublicationException("fixture unavailable storage"));
+        var pending=new ScenarioPublicationService(verifier,preparation,new ScenarioPublicationRepository(jdbc,codec),scenarios,
+                new RobotFileGenerator(new RobotPlanValidator()),broken,codec,manager);
+        assertPreviewCode(()->pending.publish(PROJECT,source.scenarioId(),child.versionId()),"PUBLICATION_RECOVERABLE");
+        assertPreviewCode(()->service.save(PROJECT,source.scenarioId(),child.versionId(),editCommand(edit.editToken(),titlePlan(edit,"Eleves | Scholar MBA"))),"SCENARIO_PUBLICATION_RESERVED");
+        assertThat(scenarios.findVersionById(PROJECT,child.versionId()).orElseThrow().publicationStatus()).isEqualTo(RobotScenarioVersionPublicationStatus.DRAFT);
+        publication.publish(PROJECT,source.scenarioId(),child.versionId()); // Original reservation remains resumable.
+    }
+
+    private com.scholarmba.ai.robot.scenario.provenance.ScenarioProvenanceService newOriginReader() {
+        return proxy(new com.scholarmba.ai.robot.scenario.provenance.ScenarioProvenanceService(() -> ACTOR,
+                (actor, project, permission) -> { if(!PROJECT.equals(project)) throw new PreviewException(403,"PROJECT_PERMISSION_DENIED"); },
+                new TestProjectRepository(jdbc),scenarios,preparation,codec,mac,proofs));
+    }
+    private HumanCatalogPreviewService humanPreviews() {
+        return proxy(new HumanCatalogPreviewService(authorization,validation,certifications,codec,mac,evidenceWriter));
+    }
+    private ScenarioFinalizationService assistant(TestSpecificationAnalysisService ai) {
+        return new ScenarioFinalizationService(verifier,validation,scenarios,jdbc,codec,humanPreviews(),previews,ai,manager);
+    }
+    private ScenarioFinalizationService.View working(ScenarioFinalizationService service) {
+        var draft=service.create(PROJECT,new ScenarioFinalizationService.Create(UUID.randomUUID(),"Assistant élèves","Ouvrir la page des élèves puis vérifier le titre",List.of()));
+        return service.read(PROJECT,draft.scenarioId(),draft.versionId());
+    }
+    private ScenarioFinalizationService.Step workingStep(String keyword,String argument,String state) {
+        var k=validation.designCatalog(PROJECT).keywords().stream().filter(x->x.name().equals(keyword)).findFirst().orElseThrow();
+        return new ScenarioFinalizationService.Step(UUID.randomUUID(),"Étape métier à vérifier",k.id(),argument==null?List.of():List.of(argument),"MANUAL",state);
+    }
+    private ScenarioFinalizationService.View saveWork(ScenarioFinalizationService service,ScenarioFinalizationService.View v,List<ScenarioFinalizationService.Step> steps) {
+        return service.save(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Save(v.revision(),v.editToken(),
+                new ScenarioFinalizationService.Document(v.document().name(),v.document().description(),steps)));
+    }
+    @Test void repeatedPreviewStaysOnSameDraftAndRequiresAcceptanceWithoutLosingManualBindings() {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var draft=working(service);
+        var manual=workingStep("Verifier le titre de page","Eleves | Scholar MBA","VALIDATED");
+        var saved=saveWork(service,draft,List.of(manual));
+        long versionCount=jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_scenario_version WHERE scenario_id=?",Long.class,draft.scenarioId());
+        var command=new ScenarioFinalizationService.ImportPreview(saved.revision(),saved.editToken(),"Vérifier le titre de la page des élèves après ouverture",
+                List.of(new ScenarioFinalizationService.Seed(UUID.randomUUID(),"Titre proposé par IA","Verifier le titre de page",List.of("Incorrect")),
+                        new ScenarioFinalizationService.Seed(UUID.randomUUID(),"Rechercher Dupont",null,List.of())));
+        var proposal=service.importPreview(PROJECT,draft.scenarioId(),draft.versionId(),command);
+        var unchanged=service.read(PROJECT,draft.scenarioId(),draft.versionId());
+        assertThat(unchanged.document()).isEqualTo(saved.document());
+        assertThat(unchanged.pendingProposal().id()).isEqualTo(proposal.id());
+        assertThat(proposal.document().steps().getFirst().arguments()).containsExactly("Eleves | Scholar MBA");
+        assertThat(proposal.document().steps().getFirst().state()).isEqualTo("REVALIDATION_REQUIRED");
+        assertThat(proposal.document().steps().get(1).keywordId()).isNull();
+        var accepted=service.accept(PROJECT,draft.scenarioId(),draft.versionId(),new ScenarioFinalizationService.Accept(saved.revision(),saved.editToken(),proposal.id()));
+        assertThat(accepted.document()).isEqualTo(proposal.document());
+        assertThat(accepted.pendingProposal()).isNull();
+        assertThat(scenarios.findVersionById(PROJECT,draft.versionId()).orElseThrow().businessDescription()).isEqualTo(command.description());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_scenario_version WHERE scenario_id=?",Long.class,draft.scenarioId())).isEqualTo(versionCount);
+        assertPreviewCode(()->service.importPreview(PROJECT,draft.scenarioId(),draft.versionId(),command),"FINALIZATION_REVISION_STALE");
+        assertPreviewCode(()->service.importPreview(PROJECT,UUID.randomUUID(),draft.versionId(),command),"SCENARIO_NOT_FOUND");
+        org.mockito.Mockito.verifyNoInteractions(ai);
+    }
+
+    @Test void incompleteWorkCanBeSavedReopenedAndNeverPublished() {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
+        var missing=new ScenarioFinalizationService.Step(UUID.randomUUID(),"Rechercher Dupont",null,List.of(),"AI","UNRESOLVED");
+        var saved=saveWork(service,v,List.of(missing));
+        assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).document()).isEqualTo(saved.document());
+        assertThatThrownBy(()->service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken())))
+                .hasMessage("STEP_1_UNRESOLVED");
+        assertThatThrownBy(()->transactions.execute(t->jdbc.update("UPDATE edupilot_test.test_robot_scenario_version SET publication_status='PUBLISHED' WHERE id=?",v.versionId())))
+                .hasMessageContaining("SCENARIO_FINALIZATION_REQUIRED");
+        org.mockito.Mockito.verifyNoInteractions(ai);
+    }
+    @Test void humanCatalogCompilationFollowsExistingBusinessPreparationAndPublication() {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
+        var saved=saveWork(service,v,List.of(workingStep("Aller a la page EduPilot","/eleves","VALIDATED"),
+                workingStep("Verifier le titre de page","Eleves | Scholar MBA","VALIDATED")));
+        var compiled=service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken()));
+        assertThat(compiled.compiled()).isTrue();
+        var origin=newOriginReader().read(PROJECT,v.scenarioId(),v.versionId());
+        assertThat(origin.robotPlanAssembly().mappingRulesetVersion()).isEqualTo(CatalogPlanAssembly.RULESET);
+        var review=business.review(PROJECT,v.scenarioId(),v.versionId());
+        var approval=business.validate(PROJECT,v.scenarioId(),v.versionId(),review.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,v.scenarioId(),v.versionId(),approval.id(),review.contentHash());
+        var published=publication.publish(PROJECT,v.scenarioId(),v.versionId());
+        assertThat(published.robotSource()).contains("Verifier le titre de page    Eleves | Scholar MBA");
+        var executable=transactions.execute(t->verifier.verifyPublished(PROJECT,v.scenarioId(),v.versionId()));
+        assertThat(executable).isNotNull();
+        var edit=editor();var base=edit.read(PROJECT,v.scenarioId(),v.versionId());
+        var derived=edit.derive(PROJECT,v.scenarioId(),v.versionId(),new StructuredScenarioVersionService.Command(base.editToken(),UUID.randomUUID().toString(),null));
+        assertThat(derived.versionNumber()).isEqualTo(2);
+        assertThat(scenarios.findVersionById(PROJECT,derived.versionId()).orElseThrow().robotPlanJson()).isEqualTo(published.robotPlanJson());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_business_validation WHERE version_id=?",Integer.class,derived.versionId())).isZero();
+        assertThatThrownBy(()->saveWork(service,compiled,compiled.document().steps())).hasMessage("SCENARIO_VERSION_NOT_DRAFT");
+        org.mockito.Mockito.verifyNoInteractions(ai);
+    }
+    @Test void editingCompiledWorkArchivesProofAndMakesOldApprovalUnusable() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        var saved=saveWork(service,v,List.of(workingStep("Verifier le titre de page","élèves","VALIDATED")));
+        var compiled=service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken()));
+        var review=business.review(PROJECT,v.scenarioId(),v.versionId());
+        var approval=business.validate(PROJECT,v.scenarioId(),v.versionId(),review.contentHash(),UUID.randomUUID().toString());
+        sourcePreparation.prepare(PROJECT,v.scenarioId(),v.versionId(),approval.id(),review.contentHash());
+        var changed=saveWork(service,compiled,List.of(workingStep("Verifier le titre de page","Eleves | Scholar MBA","UNRESOLVED")));
+        assertThat(changed.compiled()).isFalse();
+        assertThat(newOriginReader().read(PROJECT,v.scenarioId(),v.versionId()).kind()).isEqualTo(com.scholarmba.ai.robot.scenario.provenance.ScenarioProvenanceService.Kind.HISTORICAL);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_finalization_history WHERE version_id=? AND previous_preview_id IS NOT NULL",Integer.class,v.versionId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_business_validation WHERE version_id=?",Integer.class,v.versionId())).isEqualTo(1);
+        assertThatThrownBy(()->sourcePreparation.prepare(PROJECT,v.scenarioId(),v.versionId(),approval.id(),review.contentHash())).isInstanceOf(PreviewException.class);
+    }
+    @Test void assistantRejectsStaleRevisionsForeignScopeAndInvalidSignatures() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        var saved=saveWork(service,v,List.of());
+        assertThatThrownBy(()->service.propose(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.ProposalRequest(saved.revision(),saved.editToken(),null))).hasMessage("FINALIZATION_REQUEST_INVALID");
+        assertThatThrownBy(()->saveWork(service,v,List.of())).hasMessage("FINALIZATION_REVISION_STALE");
+        assertThatThrownBy(()->service.read(UUID.randomUUID(),v.scenarioId(),v.versionId())).hasMessage("PROJECT_PERMISSION_DENIED");
+        assertThatThrownBy(()->service.read(PROJECT,UUID.randomUUID(),v.versionId())).isInstanceOf(PreviewException.class);
+        assertThatThrownBy(()->saveWork(service,saved,List.of(workingStep("Aller a la page EduPilot","/unauthorized","VALIDATED"))))
+                .hasMessage("STEP_1_ARGUMENTS_INVALID");
+        var foreign=new ScenarioFinalizationService.Step(UUID.randomUUID(),"Autre catalogue",UUID.randomUUID(),List.of(),"MANUAL","UNRESOLVED");
+        assertThatThrownBy(()->saveWork(service,saved,List.of(foreign))).hasMessage("FINALIZATION_KEYWORD_NOT_AUTHORIZED");
+    }
+    @Test void unavailableAiNeverAltersPersistedFrenchDescriptionOrSteps() {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
+        org.mockito.Mockito.when(ai.analyzeWithEvidence(org.mockito.ArgumentMatchers.eq(PROJECT),org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new com.scholarmba.ai.robot.exception.OllamaUnavailableException("simulated unavailable",null));
+        assertThatThrownBy(()->service.propose(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.ProposalRequest(v.revision(),v.editToken(),"ALL")))
+                .isInstanceOf(com.scholarmba.ai.robot.exception.OllamaUnavailableException.class);
+        assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).document()).isEqualTo(v.document());
+    }
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void completeOrPartialAiIsAProposalAndAcceptingItKeepsValidatedManualSteps(boolean complete) {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
+        var locked=workingStep("Aller a la page EduPilot","/eleves","VALIDATED");
+        var missing=new ScenarioFinalizationService.Step(UUID.randomUUID(),"Vérifier le titre élèves",null,List.of(),"AI","UNRESOLVED");
+        var saved=saveWork(service,v,List.of(locked,missing));
+        var specification=new BusinessTestSpecification("Titre",List.of(),List.of(new BusinessTestStep("Vérifier le titre",List.of("Eleves | Scholar MBA"),null,"Verifier le titre de page")),List.of(),List.of(),List.of(),List.of(),List.of());
+        var response=new TestSpecificationResponse(PROJECT,5,specification,List.of(),List.of(),complete);
+        org.mockito.Mockito.when(ai.analyzeWithEvidence(org.mockito.ArgumentMatchers.eq(PROJECT),org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(new TestSpecificationAnalysisService.AnalysisEvidence(response,"simulated",null,null,validation.designCatalog(PROJECT)));
+        var proposal=service.propose(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.ProposalRequest(saved.revision(),saved.editToken(),"MISSING"));
+        assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).document()).isEqualTo(saved.document());
+        org.mockito.Mockito.verify(ai).analyzeWithEvidence(org.mockito.ArgumentMatchers.eq(PROJECT),org.mockito.ArgumentMatchers.argThat(
+                request->request.contains(saved.document().description()) && request.contains("Aller a la page EduPilot") && request.contains(missing.description())));
+        var accepted=service.accept(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Accept(saved.revision(),saved.editToken(),proposal.id()));
+        assertThat(accepted.document().steps().getFirst()).isEqualTo(saved.document().steps().getFirst());
+        assertThat(accepted.document().steps().get(1).arguments()).containsExactly("Eleves | Scholar MBA");
+        assertThat(accepted.document().steps().get(1).state()).isEqualTo("UNRESOLVED");
+        assertThatThrownBy(()->service.accept(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Accept(saved.revision(),saved.editToken(),proposal.id())))
+                .hasMessage("FINALIZATION_REVISION_STALE");
+    }
+
+    @Test void concurrentWorkingEditsHaveOneWinnerAndNeverOverwriteTheOtherRevision() throws Exception {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        var a=List.of(workingStep("Verifier le titre de page","Titre A","UNRESOLVED"));
+        var b=List.of(workingStep("Verifier le titre de page","Titre B","UNRESOLVED"));
+        var results=race(()->saveWork(service,v,a),()->saveWork(service,v,b));
+        assertThat(results.stream().filter(ScenarioFinalizationService.View.class::isInstance).count()).isEqualTo(1);
+        assertThat(results).contains("FINALIZATION_REVISION_STALE");
+        assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).revision()).isEqualTo(v.revision()+1);
+    }
+    @Test void creatingWorkingDraftIsIdempotentAndImportedMappingsAreAlwaysUnvalidated() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));
+        var command=new ScenarioFinalizationService.Create(UUID.randomUUID(),"Importer une proposition","Ouvrir la page des élèves puis vérifier son titre",
+                List.of(new ScenarioFinalizationService.Seed(UUID.randomUUID(),"Ouvrir élèves","Aller a la page EduPilot",List.of("/eleves"))));
+        var first=service.create(PROJECT,command);assertThat(service.create(PROJECT,command)).isEqualTo(first);
+        var work=service.read(PROJECT,first.scenarioId(),first.versionId());
+        assertThat(work.document().steps().getFirst().state()).isEqualTo("UNRESOLVED");
+        assertThat(work.document().steps().getFirst().keywordId()).isNotNull();
+    }
+    @Test void anExistingGeneratedDraftResumesInPlaceAndOldProofRemainsArchived() {
+        var draft=oldCreation.create(PROJECT,new DeterministicDraftRequest(preview(),"Existing AI compatible draft","Ouvrir et vérifier le shell EduPilot"));
+        var old=transactions.execute(t->preparation.provenance(PROJECT,draft.versionId()).orElseThrow());
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));
+        var work=service.read(PROJECT,draft.scenarioId(),draft.versionId());
+        assertThat(work.revision()).isZero();assertThat(work.document().steps()).hasSize(1);
+        var saved=saveWork(service,work,List.of(workingStep("Verifier le shell EduPilot",null,"VALIDATED")));
+        service.compile(PROJECT,draft.scenarioId(),draft.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken()));
+        var after=transactions.execute(t->preparation.provenance(PROJECT,draft.versionId()).orElseThrow());
+        assertThat(after.previewId()).isNotEqualTo(old.previewId());
+        assertThat(scenarios.listVersions(PROJECT,draft.scenarioId())).hasSize(1);
+        var archived=transactions.execute(t->previews.lock(PROJECT,old.previewId()).orElseThrow());
+        assertThat(archived.evidence()).isEqualTo(old.evidenceJson());
+    }
+    @Test void changedCatalogueRejectsStaleDocumentEvenWithoutARevisionChange() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        transactions.execute(t->{t.setRollbackOnly();
+            jdbc.update("UPDATE edupilot_test.test_robot_keyword SET business_description='Catalogue modifié' WHERE project_id=?",PROJECT);
+            assertThatThrownBy(()->saveWork(service,v,List.of())).hasMessage("FINALIZATION_REVISION_STALE");return null;
+        });
     }
 
 }

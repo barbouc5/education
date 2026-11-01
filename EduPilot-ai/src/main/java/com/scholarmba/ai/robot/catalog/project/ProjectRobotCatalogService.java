@@ -86,7 +86,9 @@ public class ProjectRobotCatalogService {
     private void validateForGeneration(ProjectRobotCatalogSnapshot snapshot) {
         ProjectRobotProfile profile = snapshot.profile();
         if (!profile.catalogConfigured() || !profile.resourcesConfigured()) {
-            throw unavailable("Le catalogue Robot du projet est incomplet ou inactif", snapshot.configurationVersion());
+            throw new ProjectRobotCatalogUnavailableException(
+                    "Le catalogue Robot est incomplet ou inactif : preparation, certification physique V4 et activation requises",
+                    CatalogEligibilityStatus.CATALOG_PROFILE_INACTIVE.name(), snapshot.configurationVersion());
         }
         if (profile.catalogVersion() == null || profile.catalogVersion().isBlank()
                 || !isSafeRobotName(profile.testSetupKeyword())

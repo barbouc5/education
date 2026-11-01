@@ -16,6 +16,9 @@ param([string]$OutputDirectory)
 '@)
 $global:ITLifecycleCalls = [Collections.Generic.List[string]]::new()
 $global:ITLifecycleVolumes = @()
+$global:ITLifecycleHttp = [Collections.Generic.List[string]]::new()
+$global:ITLifecycleCreateStatus = 201
+$global:ITLifecycleNewProject = '00000000-0000-0000-0000-000000000077'
 function global:docker {
     $global:LASTEXITCODE = 0
     $call = $args -join ' '
@@ -32,17 +35,36 @@ function global:docker {
 function global:Invoke-RestMethod {
     param($Uri, $TimeoutSec, $Method)
     if ($Uri -like '*/api/security/me?projectId=*') {
-        return [pscustomobject]@{userId='00000000-0000-0000-0000-000000000002'; authenticationMode='LOCAL'; projectId='00000000-0000-0000-0000-000000000001'; permissions=@('PROJECT_ACCESS'); actions=@('PROJECT_READ')}
+        return [pscustomobject]@{userId='00000000-0000-0000-0000-000000000002'; authenticationMode='LOCAL'; projectId=($Uri -split 'projectId=')[1]; permissions=@('PROJECT_ACCESS'); actions=@('PROJECT_READ')}
     }
     if ($Uri -like '*/api/tags') { return [pscustomobject]@{models=@(@{name='gemma2:2b'})} }
-    if ($Uri -like '*/robot-catalog/*eligibility') { return [pscustomobject]@{eligible=$true; status='ELIGIBLE'; projectId='fixture'; configurationVersion=1; message='fixture'} }
+    if ($Uri -like '*/robot-catalog/*eligibility') { return [pscustomobject]@{eligible=$true; status='ELIGIBLE'; projectId=($Uri -split '/api/test-projects/')[1].Split('/')[0]; configurationVersion=1; message='fixture'} }
     throw 'Unexpected HTTP call in lifecycle fixture.'
 }
 function global:Invoke-WebRequest {
-    param($Uri, $TimeoutSec, [switch]$UseBasicParsing)
+    param($Uri, $TimeoutSec, [switch]$UseBasicParsing, $Method, $ContentType, $Body)
+    $global:ITLifecycleHttp.Add("$Method $Uri")
     if ($Uri -eq 'http://127.0.0.1:14201/') { return [pscustomobject]@{StatusCode=200} }
-    throw 'Unexpected HTTP write in lifecycle fixture.'
+    $status = 201
+    if ($Uri -eq 'http://127.0.0.1:14300/api/test-projects' -and $Method -eq 'Post') {
+        $status = $global:ITLifecycleCreateStatus
+        $payload = @{id=$global:ITLifecycleNewProject; robotConfigured=$true}
+    } elseif ($Uri -like '*/deterministic-previews' -or $Uri -like '*/test-specifications/previews') {
+        $projectId = ($Uri -split '/api/test-projects/')[1].Split('/')[0]
+        $request = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+        if ($Uri -like '*/deterministic-previews') {
+            $route = $request.steps[0].parameters.route; $title = $request.steps[1].parameters.expectedTitle
+        } else {
+            $route = '/eleves'; $title = '"\u00e9l\u00e8ves"' | ConvertFrom-Json
+            if ($request.businessRequest -like '*cours*') { $route = '/cours'; $title = 'Cours' }
+        }
+        $assembly = @{status='ASSEMBLED';plan=@{steps=@(@{keyword='Aller a la page EduPilot'; arguments=@($route)},@{keyword='Verifier le titre de page'; arguments=@($title)})}}
+        $payload = @{projectId=$projectId; generationMode='DETERMINISTIC'; previewId='fixture-preview'; expiresAt='fixture'; validation=@{status='VALID'}; assembly=$assembly; robotPlanAssembly=$assembly; analysis=@{generationAllowed=$true}}
+    } else { throw 'Unexpected HTTP write in lifecycle fixture.' }
+    $json = $payload | ConvertTo-Json -Depth 10 -Compress
+    return [pscustomobject]@{StatusCode=$status; Content=$json; RawContentStream=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes($json))}
 }
+
 $script:checks = 0
 function Assert-Lifecycle([bool]$Condition) {
     if (-not $Condition) { throw 'Lifecycle fixture assertion failed.' }
@@ -71,6 +93,19 @@ try {
     $global:ITLifecycleCalls.Clear()
     & $entry -Command Verify
     Assert-Lifecycle (@($global:ITLifecycleCalls | Where-Object { $_ -match '\b(up|build|run|create|stop)\b' }).Count -eq 0)
+    $global:ITLifecycleHttp.Clear()
+    & $entry -Command Verify -Functional -MultiProject
+    Assert-Lifecycle (@($global:ITLifecycleHttp | Where-Object { $_ -eq 'Post http://127.0.0.1:14300/api/test-projects' }).Count -eq 1)
+    Assert-Lifecycle (@($global:ITLifecycleHttp | Where-Object { $_ -like "Post */$($global:ITLifecycleNewProject)/*previews" }).Count -eq 4)
+    Assert-Lifecycle (@($global:ITLifecycleHttp | Where-Object { $_ -match '/scenarios|from-preview|from-deterministic-preview' }).Count -eq 0)
+    Assert-Lifecycle ((Get-FileHash $hmac).Hash -eq $originalKeyHash)
+    $refused = $false
+    try { & $entry -Command Verify -MultiProject } catch { $refused = $_.Exception.Message -eq 'MULTIPROJECT_REQUIRES_VERIFY_FUNCTIONAL' }
+    Assert-Lifecycle $refused
+    $global:ITLifecycleCreateStatus = 200
+    $refused = $false
+    try { & $entry -Command Verify -Functional -MultiProject } catch { $refused = $_.Exception.Message -eq 'MULTIPROJECT_CREATE_EXPECTED_201' }
+    Assert-Lifecycle $refused
     [IO.File]::Delete($hmac)
     $global:ITLifecycleCalls.Clear()
     $refused = $false
@@ -83,6 +118,6 @@ try {
     Write-Host "PASS: $script:checks lifecycle checks with Docker/HTTP mocks only."
 } finally {
     Remove-Item Function:global:docker, Function:global:Invoke-RestMethod, Function:global:Invoke-WebRequest -ErrorAction SilentlyContinue
-    Remove-Variable ITLifecycleCalls, ITLifecycleVolumes -Scope Global -ErrorAction SilentlyContinue
+    Remove-Variable ITLifecycleCalls, ITLifecycleVolumes, ITLifecycleHttp, ITLifecycleCreateStatus, ITLifecycleNewProject -Scope Global -ErrorAction SilentlyContinue
     if (Test-Path $fixture) { Remove-Item $fixture -Recurse -Force }
 }

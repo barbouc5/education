@@ -3,7 +3,9 @@ import '@angular/compiler';
 import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
-import { Type } from '@angular/core';
+import { Type, Component, EventEmitter, Output, inject } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { ScenarioWorkbenchSession } from '../scenario-workbench/scenario-workbench.state';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
@@ -95,8 +97,21 @@ async function mount<T>(component: Type<T>) {
   return { backend, fixture, context, params, query, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement,
     text: () => (fixture.nativeElement as HTMLElement).textContent ?? '' };
 }
+// Keep the legacy explicit-save component/API regression suite independent of the new AI screen.
+@Component({standalone:true,imports:[CommonModule,PreviewDraftComponent],template:`
+  <details *ngIf="preview as receipt" open><summary>DRAFT historique</summary>
+    <app-preview-draft [projectId]="session.project!.id" [preview]="receipt" [expired]="session.state.kind === 'expired'" (draftCreated)="draftCreated.emit($event)" />
+  </details>`})
+class LegacyPreviewHostComponent {
+  readonly session=new ScenarioWorkbenchSession(inject(RobotPlanPreviewApiService));
+  @Output() draftCreated=new EventEmitter<unknown>();
+  private readonly subscription=inject(ProjectContextService).project$.subscribe(p=>this.session.setProject(p));
+  get preview(){const state=this.session.state;return state.kind==='assembled'||state.kind==='expired'?state.preview:undefined;}
+  generate(){this.session.generate();}
+  ngOnDestroy(){this.subscription.unsubscribe();this.session.dispose();}
+}
 async function workbench() {
-  const h = await mount(ScenarioWorkbenchComponent);
+  const h = await mount(LegacyPreviewHostComponent);
   h.component.session.setText('Description métier pour les élèves'); h.component.generate(); h.fixture.detectChanges();
   h.backend.respond(preview()); await tick(h.fixture);
   const child = h.fixture.debugElement.query(By.directive(PreviewDraftComponent)).componentInstance as PreviewDraftComponent;
@@ -116,7 +131,7 @@ async function library() {
   return h;
 }
 
-test('création explicite, payload exact, aucun POST DRAFT après preview seule', async () => {
+test('composant historique : création explicite, payload exact, aucun POST DRAFT après preview seule', async () => {
   const h = await workbench(); equal(h.backend.pending.length, 1, 'preview seule');
   assert(h.element.querySelector('#draft-name') && h.element.querySelector('#draft-description'), 'métadonnées demandées');
   const input = h.element.querySelector('#draft-name') as HTMLInputElement;
@@ -221,7 +236,7 @@ for(const status of [201,409]) {
         analysis:{...analysis,generationAllowed:false,understandingStatus:'INCOMPLETE'},
         robotPlanAssembly:{...assembly,status:'NOT_ASSEMBLED',plan:null,traces:[],diagnostics:[]}}}));
     }
-    await tick(h.fixture); equal(h.element.querySelector('app-preview-draft'),null,'aucun formulaire DRAFT'); equal(h.backend.pending.length,1,'aucun POST DRAFT');
+    await tick(h.fixture); equal(h.element.querySelector('app-preview-draft'),null,'aucun formulaire DRAFT'); equal(h.backend.pending.length,status===409?2:1,'DRAFT automatique seulement si compréhension structurée exploitable');
   });
 }
 test('rechargement après réponse perdue ne restaure ni succès supposé ni mutation', async()=>{
@@ -325,10 +340,10 @@ test('contrat GET provenance : URL encodée, sans corps et sans jeton administra
   backend.respond({projectId:'p /?',scenarioId:'s /?',versionId:'v /?',kind:'HISTORICAL',robotPlanAssembly:null});
   equal((await result).kind,'HISTORICAL','réponse typée');
 });
-test('audit des requêtes : aucune mutation implicite, publication, validation, source ou Runner', () => {
+test('audit des requêtes : sauvegardes DRAFT autorisées, aucune publication, validation, source ou Runner', () => {
   for (const request of allRequests) {
     assert(request.url.startsWith('/api/test-projects/'),'origine AI uniquement');
-    if(request.method!=='GET') assert(request.method==='POST' && (request.url.endsWith('/test-specifications/previews')||request.url.endsWith('/scenarios/from-preview')),`mutation interdite ${request.url}`);
+    if(request.method!=='GET') assert(request.method==='POST' && (request.url.endsWith('/test-specifications/previews')||request.url.endsWith('/scenarios/from-preview')||request.url.endsWith('/scenario-finalization-drafts')),`mutation interdite ${request.url}`);
     assert(!request.url.includes('/analyze')&&!request.url.includes('/business-validation')&&!request.url.includes('/robot-source')&&!request.url.includes('/publish')&&!request.url.includes('/executions'),'pas de D4–D7');
   }
   equal(dom.window.localStorage.length,0,'aucun stockage preview'); equal(dom.window.sessionStorage.length,0,'aucun stockage durable');

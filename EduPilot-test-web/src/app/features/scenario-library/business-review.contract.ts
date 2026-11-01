@@ -34,12 +34,12 @@ export function validReview(value: unknown, scenario: PersistedRobotScenario, ve
 }
 function validDeterministicReview(value: ObjectValue, version: PersistedRobotScenarioVersion): boolean {
   const e = value.deterministicProvenance;
-  if (value.provenance != null || !object(e) || ![1, 2].includes(e.schemaVersion as number) || !text(e.id) ||
+  if (value.provenance != null || !object(e) || ![1, 2, 3].includes(e.schemaVersion as number) || !text(e.id) ||
       e.projectId !== version.projectId || e.generationMode !== 'DETERMINISTIC' || !actor(e.actor) ||
       !date(e.createdAt) || !date(e.expiresAt) || !text(e.scenarioName) || !nullable(e.businessDescription) ||
       e.catalogConfigurationVersion !== version.catalogConfigurationVersion || !sha256(e.catalogHash) ||
       !text(e.registryVersion) || !text(e.mappingRulesetVersion) || !text(e.integrityKeyId) ||
-      !Array.isArray(e.structuredSteps) || !e.structuredSteps.length || !e.structuredSteps.every(s => object(s) && text(s.capability) &&
+      !Array.isArray(e.structuredSteps) || (e.schemaVersion === 3 ? e.structuredSteps.length !== 0 : !e.structuredSteps.length) || !e.structuredSteps.every(s => object(s) && text(s.capability) &&
         object(s.parameters) && Object.values(s.parameters).every(v => typeof v === 'string')) ||
       !object(e.mapping) || e.mapping.projectId !== e.projectId || e.mapping.catalogConfigurationVersion !== e.catalogConfigurationVersion ||
       e.mapping.registryVersion !== e.registryVersion || e.mapping.mappingRulesetVersion !== e.mappingRulesetVersion ||
@@ -48,7 +48,8 @@ function validDeterministicReview(value: ObjectValue, version: PersistedRobotSce
       e.assembly.registryVersion !== e.registryVersion || e.assembly.mappingRulesetVersion !== e.mappingRulesetVersion) return false;
   const stored = persistedRobotPlan(version.robotPlanJson), presented = persistedRobotPlan(JSON.stringify(value.plan));
   if (!stored || !presented || !sameRobotPlan(stored, e.assembly.plan) || !sameRobotPlan(presented, e.assembly.plan)) return false;
-  if (e.schemaVersion === 1) return e.logicalCatalog == null && sha256(e.certificationAttestationHash) && sha256(e.certificationManifestHash) && date(e.certificationVerifiedAt) && date(e.certificationExpiresAt);
+  if (e.schemaVersion === 3 && (e.registryVersion !== 'V4_CATALOG_SELECTION_1' || e.mappingRulesetVersion !== 'HUMAN_VALIDATED_CATALOG_1')) return false;
+  if (e.schemaVersion === 1 || e.schemaVersion === 3) return e.logicalCatalog == null && sha256(e.certificationAttestationHash) && sha256(e.certificationManifestHash) && date(e.certificationVerifiedAt) && date(e.certificationExpiresAt);
   const c = e.logicalCatalog;
   return e.certificationAttestationHash === null && e.certificationManifestHash === null && e.certificationVerifiedAt === null && e.certificationExpiresAt === null &&
     object(c) && c.projectId === version.projectId && c.configurationVersion === version.catalogConfigurationVersion &&

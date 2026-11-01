@@ -52,7 +52,8 @@ export class ScenarioWorkbenchSession {
   private disposed = false;
 
   constructor(private readonly api: Pick<RobotPlanPreviewApiService, 'createCoherentPreview'>,
-              private readonly clock: SchedulerLike = asyncScheduler) {}
+              private readonly clock: SchedulerLike = asyncScheduler,
+              private readonly onResult?: () => void) {}
 
   get validText(): boolean { return this.text.trim().length >= 10 && this.text.length <= 4000; }
   get canGenerate(): boolean { return !this.disposed && !!this.project?.active && this.validText && this.state.kind !== 'loading'; }
@@ -91,12 +92,14 @@ export class ScenarioWorkbenchSession {
           if (!current()) return;
           this.state = { kind: 'assembled', preview };
           this.armExpiration(revision);
+          this.onResult?.();
         },
         error: (error: unknown) => {
           if (!current()) return;
           this.state = error instanceof RobotPlanPreviewDiagnosticError ? { kind: 'refused', refusal: error }
             : error instanceof RobotWorkflowHttpError && error.status === 410 ? { kind: 'expired' }
             : { kind: 'error', problem: workbenchProblem(error) };
+          if (this.state.kind === 'refused') this.onResult?.();
         },
         complete: () => {
           if (current()) this.state = { kind: 'error', problem: workbenchProblem(new RobotPlanPreviewContractError()) };

@@ -74,7 +74,13 @@ class ScenarioProvenanceServiceTest {
         verify(projects).findById(PROJECT); verifyNoMoreInteractions(projects);
         verify(scenarios).findScenario(PROJECT, scenario); verify(scenarios).findVersionById(PROJECT, version);
         verify(scenarios).hasDeterministicProvenance(PROJECT, version); verifyNoMoreInteractions(scenarios);
+        if(!state.equals("PUBLISHED")) verify(preparation).hasUncompiledWork(PROJECT, version);
         verify(preparation).provenance(PROJECT, version); verifyNoMoreInteractions(preparation);
+    }
+    @Test void unfinishedWorkingContentNeverClaimsThePreviousProofAsCurrent() {
+        when(preparation.hasUncompiledWork(PROJECT,version)).thenReturn(true);
+        assertThat(read().kind()).isEqualTo(ScenarioProvenanceService.Kind.HISTORICAL);
+        verify(preparation,never()).provenance(any(),any());
     }
     @ParameterizedTest @ValueSource(strings = {"hash", "previewHash", "missingJoin", "json", "project", "previewId", "actor",
             "version", "consumedScenario", "consumedVersion", "unconsumed", "plan", "catalog", "schema", "noAssembly", "noUnderstanding"})

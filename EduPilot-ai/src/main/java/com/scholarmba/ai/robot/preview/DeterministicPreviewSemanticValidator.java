@@ -29,13 +29,13 @@ public class DeterministicPreviewSemanticValidator {
     public ValidatedPlan validate(DeterministicPreviewEvidence evidence,
             UUID projectId, ProjectRobotCatalogSnapshot catalog) {
         if (evidence == null || catalog == null || projectId == null
-                || (evidence.schemaVersion() != 1 && evidence.schemaVersion() != 2) || !"DETERMINISTIC".equals(evidence.generationMode())
+                || (evidence.schemaVersion() != 1 && evidence.schemaVersion() != 2 && evidence.schemaVersion() != 3) || !"DETERMINISTIC".equals(evidence.generationMode())
                 || !projectId.equals(evidence.projectId()) || !projectId.equals(catalog.projectId())
                 || evidence.scenarioName() == null || evidence.structuredSteps() == null
                 || evidence.createdAt() == null || evidence.expiresAt() == null
                 || !evidence.expiresAt().isAfter(evidence.createdAt())
-                || !RobotCapabilityRegistry.REGISTRY_VERSION.equals(evidence.registryVersion())
-                || !DeterministicScenarioMappingService.RULESET_VERSION.equals(evidence.mappingRulesetVersion())
+                || !(evidence.schemaVersion() == 3 ? CatalogPlanAssembly.REGISTRY : RobotCapabilityRegistry.REGISTRY_VERSION).equals(evidence.registryVersion())
+                || !(evidence.schemaVersion() == 3 ? CatalogPlanAssembly.RULESET : DeterministicScenarioMappingService.RULESET_VERSION).equals(evidence.mappingRulesetVersion())
                 || evidence.catalogConfigurationVersion() != catalog.configurationVersion()
                 || !catalogCodec.hash(evidence.schemaVersion() == 2 ? LogicalCatalogSnapshot.from(catalog) : catalog).equals(evidence.catalogHash()))
             throw new PreviewException(409, "DETERMINISTIC_PREVIEW_VERSION_OR_CATALOG_MISMATCH");
@@ -62,6 +62,15 @@ public class DeterministicPreviewSemanticValidator {
 
         }
 
+        if (evidence.schemaVersion() == 3) {
+            if (evidence.logicalCatalog() != null || !evidence.structuredSteps().isEmpty() || evidence.assembly() == null
+                    || evidence.assembly().plan() == null || !evidence.scenarioName().equals(evidence.assembly().plan().name()))
+                throw new PreviewException(409, "HUMAN_CATALOG_PROOF_INVALID");
+            var rebuilt = CatalogPlanAssembly.assemble(evidence.assembly().plan(), catalog);
+            if (!rebuilt.mapping().equals(evidence.mapping()) || !rebuilt.assembly().equals(evidence.assembly()))
+                throw new PreviewException(409, "HUMAN_CATALOG_PROOF_INVALID");
+            return rebuilt;
+        }
         var definition = new DeterministicScenarioDefinition(evidence.scenarioName(), evidence.structuredSteps());
         var mapping = mapper.map(definition, catalog);
         if (!mapping.equals(evidence.mapping()))

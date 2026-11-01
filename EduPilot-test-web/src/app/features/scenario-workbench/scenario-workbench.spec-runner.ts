@@ -136,11 +136,15 @@ class PendingBackend implements HttpBackend {
 async function settle<T>(fixture: ComponentFixture<T>): Promise<void> {
   await new Promise<void>(resolve => setTimeout(resolve, 0)); fixture.detectChanges();
 }
-async function harness(initialProject: TestProject | undefined = project) {
+async function harness(initialProject: TestProject | undefined = project, realDraftTransport = false) {
   const backend = new PendingBackend(); const context = { project$: new BehaviorSubject<TestProject | undefined>(initialProject) };
   const api = new RobotPlanPreviewApiService(new HttpClient(backend));
   TestBed.configureTestingModule({ imports: [ScenarioWorkbenchComponent], providers: [provideRouter([]),
-    { provide: RobotPlanPreviewApiService, useValue: api }, { provide: ProjectContextService, useValue: context },
+    { provide: RobotPlanPreviewApiService, useValue: api }, { provide: RobotScenarioWorkflowApiService, useValue: realDraftTransport ? new RobotScenarioWorkflowApiService(new HttpClient(backend)) : {
+      createFinalizationDraft: (_project: string, command: any) => of({scenarioId:command.id,versionId:'saved-draft',versionNumber:1,publicationStatus:'DRAFT'}),
+      getFinalization: (projectId: string, scenarioId: string, versionId: string) => of({projectId,scenarioId,versionId,revision:1,editToken:'a'.repeat(64)}),
+      importFinalizationPreview: () => of({id:'proposal',revision:1})
+    } }, { provide: ProjectContextService, useValue: context },
     { provide: TestProjectService, useValue: { getAdminToken: () => 'test-local-token' } }] });
   const fixture = TestBed.createComponent(ScenarioWorkbenchComponent); fixture.detectChanges(); await settle(fixture);
   const element = fixture.nativeElement as HTMLElement;
@@ -482,7 +486,7 @@ test('carte Nouveau scénario se replie indépendamment et conserve Preview, sai
     { provide: ActivatedRoute, useFactory: () => TestBed.inject(Router).routerState.root },
     { provide: ProjectContextService, useValue: context }, { provide: ScenarioWorkflowCenterService, useValue: center },
     { provide: ProjectRobotCatalogService, useValue: {} }, { provide: RobotPlanPreviewApiService, useValue: api },
-    { provide: RobotScenarioWorkflowApiService, useValue: { getScenario: () => throwError(() => new Error('not read in this UX test')),
+    { provide: RobotScenarioWorkflowApiService, useValue: { createFinalizationDraft: (_p:string,command:any) => {drafts++;return of({scenarioId:command.id,versionId:'version-new',versionNumber:1,publicationStatus:'DRAFT'});}, getScenario: () => throwError(() => new Error('not read in this UX test')),
       getVersion: () => throwError(() => new Error('not read in this UX test')), getProvenance: () => throwError(() => new Error('not read in this UX test')),
       getPreparationAudits: () => throwError(() => new Error('not read in this UX test')),
       getPublicationOperation: () => throwError(() => new Error('not read in this UX test')) } },
@@ -523,15 +527,8 @@ test('carte Nouveau scénario se replie indépendamment et conserve Preview, sai
   assert(!(root.querySelector('.preview-assembly-card') as HTMLElement).hidden, 'résultat hors de la zone masquée');
   assert(root.querySelector('.new-scenario-heading')?.textContent?.includes('Preview IA · Preview assemblée'), 'résumé parent fondé sur le mode et l’état réellement reçus');
   equal(previews, 1, 'repli sans seconde analyse');
-  const draftName = root.querySelector('#draft-name') as HTMLInputElement;
-  const draftDescription = root.querySelector('#draft-description') as HTMLTextAreaElement;
-  draftName.value = 'Scénario métier'; draftName.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  draftDescription.value = 'Description persistée dans le brouillon'; draftDescription.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  await settle(fixture);
-  root.querySelector('#preview-draft-content form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-  await settle(fixture);
-  equal(drafts, 1, 'DRAFT reste une action explicite depuis le résultat');
-  assert(root.textContent?.includes('version V1 enregistrés'), 'reçu serveur DRAFT toujours affiché');
+  equal(drafts, 1, 'DRAFT conservé automatiquement après résultat exploitable');
+  assert(root.textContent?.includes('DRAFT enregistré'), 'confirmation serveur affichée');
   (root.querySelector('.new-button') as HTMLButtonElement).click(); fixture.detectChanges();
   equal((root.querySelector('.new-button') as HTMLButtonElement).getAttribute('aria-expanded'), 'true', '+ Nouveau rouvre la carte sans effacer le DRAFT');
   (root.querySelector('.new-button') as HTMLButtonElement).click(); fixture.detectChanges();
@@ -602,21 +599,16 @@ test('rendu ASSEMBLED : compréhension complète, capacités, RobotPlan et trace
   const parent = h.element.querySelector('.preview-assembly-card')!;
   equal(parent.querySelector('.parent-title')?.textContent?.trim(), 'Preview assemblée', 'titre parent');
   equal(parent.querySelector('.disclosure-status')?.textContent?.trim(), 'ASSEMBLED', 'statut assembly réel');
-  const draftName = h.element.querySelector('#draft-name') as HTMLInputElement;
-  draftName.value = 'Nom conservé'; draftName.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-  h.fixture.detectChanges();
   (parent.querySelector('.preview-parent-toggle') as HTMLButtonElement).click(); await settle(h.fixture);
   equal(h.component.previewParentOpen, false, 'parent replié');
   const allChildSummaries = [...parent.querySelectorAll('app-preview-analysis > details.workflow-disclosure > summary, .draft-disclosure > summary')];
-  equal(allChildSummaries.length, 5, 'les cinq entêtes enfant restent présentes');
+  equal(allChildSummaries.length, 4, 'les quatre entêtes de résultat restent présentes');
   assert(allChildSummaries.every(summary => summary.isConnected), 'entêtes enfant visibles dans le DOM');
   assert([...parent.querySelectorAll('.disclosure-content')].every(content => (content as HTMLElement).hidden), 'contenu enfant masqué');
   assert(allChildSummaries.every(summary => summary.getAttribute('aria-disabled') === 'true'), 'contrôles enfant désactivés');
   assert(allChildSummaries.every(summary => summary.getAttribute('tabindex') === '-1'), 'en-têtes enfants retirés de la navigation clavier tant que le parent est fermé');
-  equal(parent.querySelectorAll('.locked-section-indicator').length, 5, 'cinq cadenas fermés visibles');
+  equal(parent.querySelectorAll('.locked-section-indicator').length, 4, 'quatre cadenas fermés visibles');
   assert(allChildSummaries.every(summary => summary.getAttribute('aria-describedby') === 'preview-parent-closed-hint'), 'consigne accessible de réouverture');
-  const draftNameWhileCollapsed = h.element.querySelector('#draft-name') as HTMLInputElement;
-  equal(draftNameWhileCollapsed.value, 'Nom conservé', 'champ DRAFT monté et conservé pendant le repli');
   (parent.querySelector('.preview-parent-toggle') as HTMLButtonElement).click(); await settle(h.fixture);
   assert(h.component.previewParentOpen, 'parent rouvert');
   const reopenedSections = [...parent.querySelectorAll('app-preview-analysis details.workflow-disclosure')] as HTMLDetailsElement[];
@@ -624,9 +616,9 @@ test('rendu ASSEMBLED : compréhension complète, capacités, RobotPlan et trace
   assert(reopenedSections.slice(1).every(section => section.open), 'états enfants ouverts préservés');
   equal(parent.querySelectorAll('.locked-section-indicator').length, 0, 'cadenas retirés à la réouverture');
   assert(allChildSummaries.every(summary => !summary.classList.contains('temporarily-disabled')), 'chevrons et contrôles rendus à nouveau');
-  equal((h.element.querySelector('#draft-name') as HTMLInputElement).value, 'Nom conservé', 'champ DRAFT conservé après réouverture');
   equal(h.element.querySelector('time')?.dateTime, expected.expiresAt, 'TTL serveur exact');
-  equal(h.element.querySelectorAll('.editor button').length, 1, 'une action de preview');
+  equal(h.element.querySelectorAll('.editor button[type=submit]').length, 1, 'une action de preview');
+  assert(h.text().includes('DRAFT enregistré'), 'enregistrement automatique confirmé');
   equal(h.backend.pending.length, 1, 'aucun DRAFT implicite après preview');
   equal(h.backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), null, 'aucun jeton navigateur');
 });
@@ -636,18 +628,15 @@ test('un résultat Preview IA neuf rouvre les cinq sections après les replis pr
   h.backend.respond(receipt('preview-one')); await settle(h.fixture);
   const firstSections = [...h.element.querySelectorAll('app-preview-analysis details.workflow-disclosure')] as HTMLDetailsElement[];
   for (const section of firstSections) { section.open = false; section.dispatchEvent(new dom.window.Event('toggle')); }
-  const draftSection = h.element.querySelector('.draft-disclosure') as HTMLDetailsElement;
-  draftSection.open = false; draftSection.dispatchEvent(new dom.window.Event('toggle')); await settle(h.fixture);
   (h.element.querySelector('.preview-parent-toggle') as HTMLButtonElement).click(); await settle(h.fixture);
-  assert([...firstSections, draftSection].every(section => !section.open), 'sections repliées avant la nouvelle analyse');
+  assert(firstSections.every(section => !section.open), 'sections repliées avant la nouvelle analyse');
   equal(h.component.previewParentOpen, false, 'parent fermé avant nouvelle analyse');
 
   await h.input('Nouvelle description métier différente et complète'); h.submit();
   h.backend.respond(receipt('preview-two')); await settle(h.fixture);
   const nextSections = [...h.element.querySelectorAll('app-preview-analysis details.workflow-disclosure')] as HTMLDetailsElement[];
-  const nextDraft = h.element.querySelector('.draft-disclosure') as HTMLDetailsElement;
   equal(nextSections.length, 4, 'quatre sections de résultat présentes');
-  assert([...nextSections, nextDraft].every(section => section.open), 'les cinq sections sont ouvertes pour le nouveau résultat');
+  assert(nextSections.every(section => section.open), 'les cinq sections sont ouvertes pour le nouveau résultat');
   assert(h.component.previewParentOpen, 'le parent est rouvert après un nouveau résultat');
   equal(h.backend.pending.length, 2, 'une requête explicite par description');
 });
@@ -697,7 +686,7 @@ test('contrat backend : trois étapes métier partagent deux instructions Robot 
     analysis: exactAnalysis, robotPlanAssembly: exactAssembly };
 
   assert(isCoherentRobotPlanPreviewReceipt(body, project.id), 'le reçu backend avec traces plusieurs-à-un est cohérent');
-  const h = await harness(); await h.input('Ouvrir l’application EduPilot, accéder aux élèves et vérifier le shell'); h.submit();
+  const h = await harness(project,true); await h.input('Ouvrir l’application EduPilot, accéder aux élèves et vérifier le shell'); h.submit();
   h.backend.respond(body); await settle(h.fixture);
   assert(!h.text().includes('Réponse serveur incompatible'), 'aucun refus de contrat');
   equal(h.element.querySelectorAll('.business-steps > li').length, 3, 'trois étapes comprises affichées');
@@ -705,10 +694,14 @@ test('contrat backend : trois étapes métier partagent deux instructions Robot 
   equal(h.element.querySelectorAll('.traces > li').length, 3, 'trois traces affichées');
   for (const text of ['Aller a la page EduPilot', '/eleves', 'Verifier le shell EduPilot',
     'Étape métier 1 → étape Robot 1', 'Étape métier 2 → étape Robot 1', 'Étape métier 3 → étape Robot 2',
-    'Assertion d’étape 3', 'Assertion globale 1', 'Catalogue V16', 'Mapping 6.3.6-D6', 'Créer le brouillon'])
+    'Assertion d’étape 3', 'Assertion globale 1', 'Catalogue V16', 'Mapping 6.3.6-D6'])
     assert(h.text().includes(text), `contrat affiché : ${text}`);
   equal(h.component.preview?.previewId, body.previewId, 'preview du reçu cohérent');
-  equal(h.backend.pending.length, 1, 'pas de mutation implicite après réception');
+  equal(h.backend.pending.length, 2, 'DRAFT conservé automatiquement après réception');
+  const imported=h.backend.pending.at(-1)!.request.body as {id:string;steps:{keywordName:string;arguments:string[]}[]};
+  equal(imported.steps[1].keywordName,'Aller a la page EduPilot','seconde intention conserve la même instruction de navigation');
+  equal(imported.steps[2].keywordName,'Verifier le shell EduPilot','troisième intention garde son index Robot propre');
+  h.backend.respond({scenarioId:imported.id,versionId:'trace-draft',versionNumber:1,publicationStatus:'DRAFT'});await settle(h.fixture);
 });
 
 test('validateur de contrat refuse index invalides, assertions absentes et instruction non référencée', () => {
@@ -751,15 +744,15 @@ for (const format of ['json', 'text', 'blob'] as const) {
     const body = refusal(); h.backend.fail(409, format === 'json' ? body : format === 'text' ? JSON.stringify(body) : new Blob([JSON.stringify(body)]));
     await settle(h.fixture);
     equal(h.component.session.state.kind, 'refused', 'refus reconnu');
-    for (const text of ['mapping indisponible', 'Capacité indisponible', 'Précisez la classe', 'BUSINESS_DETAILS_MISSING', 'Quelle classe ?',
+    for (const text of ['assemblage incomplet', 'Capacité indisponible', 'Précisez la classe', 'BUSINESS_DETAILS_MISSING', 'Quelle classe ?',
       'La capacité demandée manque au catalogue', 'NOT_ASSEMBLED', 'Aucune preview consommable']) assert(h.text().includes(text), `diagnostic ${text}`);
     const diagnostics = h.element.querySelector('app-preview-analysis summary[aria-controls="preview-diagnostics-content"]')?.parentElement as HTMLDetailsElement | null;
     assert(diagnostics?.open, 'diagnostics ouverts par défaut');
     assert(diagnostics.textContent?.includes('PREVIEW_NOT_ASSEMBLED'), 'code serveur visible dans le panneau');
     assert(diagnostics.textContent?.includes('Operation preview/DRAFT refusee'), 'raison serveur visible dans le panneau');
     equal(h.element.querySelectorAll('app-preview-analysis details.workflow-disclosure').length + h.element.querySelectorAll('.draft-disclosure').length,
-      5, 'les cinq sections restent présentées sur un refus');
-    assert(h.element.querySelector('.draft-disclosure')?.textContent?.includes('Aucun brouillon ne peut être créé'), 'section DRAFT clairement indisponible');
+      4, 'les quatre sections de résultat restent présentées sur un refus');
+    assert(h.text().includes('DRAFT enregistré'), 'refus assemblage conservé dans un DRAFT');
     equal(h.element.querySelector('.robot-steps'), null, 'aucune étape Robot'); equal(h.element.querySelector('.traces'), null, 'aucune trace');
     equal(h.element.querySelector('pre'), null, 'aucun JSON de plan partiel'); equal(h.component.preview, undefined, 'aucun reçu');
     equal(h.backend.pending.length, 1, 'aucun retry, analyze ou DRAFT');
@@ -936,10 +929,18 @@ test('destruction annule le POST, le TTL et le contexte ; aucune donnée durable
 test('les requêtes D2 autorisent Preview IA et découverte déterministe, sans mutation implicite', () => {
   assert(requests.length > 0, 'requêtes examinées');
   for (const request of requests) {
-    if (request.method === 'GET') {
+    if (request.method === 'GET' && request.url.endsWith('/finalization')) {
+      assert(request.url.includes('/scenarios/'),'same version read');
+    } else if (request.url.endsWith('/finalization/preview-proposals')) {
+      equal(request.method,'POST','proposal only');
+      equal(Object.keys(request.body as object).sort().join(','),'description,editToken,revision,steps','proposal allowlist');
+    } else if (request.method === 'GET') {
       assert(/^\/api\/test-projects\/project-a\/deterministic-capabilities$/.test(request.url),
         `seule la découverte déterministe est un GET autorisé: ${request.url}`);
       equal(request.body, null, 'GET de découverte sans corps');
+    } else if (request.url.endsWith('/scenario-finalization-drafts')) {
+      equal(request.method,'POST','création DRAFT explicitement demandée');
+      equal(Object.keys(request.body as object).sort().join(','),'description,id,name,steps','document importé allowlisté');
     } else {
       equal(request.method, 'POST', 'seuls les POST Preview sont autorisés');
       assert(/^\/api\/test-projects\/project-[ab]\/test-specifications\/previews$/.test(request.url),
@@ -1131,6 +1132,50 @@ test('dates françaises cohérentes avec fuseau explicite, sans altération des 
   equal(timestamp, '2026-10-29T12:10:05Z', 'timestamp inchangé');
 });
 
+
+test('partial IA result automatically saves one DRAFT without name field or technical token', async () => {
+  const h=await harness(project,true);await h.input('Ouvrir la page des élèves et rechercher Dupont');
+  let created:any;h.component.draftCreated.subscribe(v=>created=v);h.submit();
+  h.backend.fail(409,refusal(true));await settle(h.fixture);
+  assert(!h.element.querySelector('[name="finalizationName"]'),'no DRAFT name input');
+  assert(!h.text().includes('Conserver en DRAFT et ouvrir'),'no finalization button');
+  const command=h.backend.pending.at(-1)!.request;
+  assert(command.url.endsWith('/scenario-finalization-drafts'),'automatic incomplete draft endpoint');
+  const body=command.body as any;
+  equal(body.name,'Ouvrir la page des élèves et rechercher Dupont','stable description-derived title');
+  equal(body.steps.length,analysis.understanding.steps.length,'business steps retained');
+  assert(!command.headers.has('X-EduPilot-Admin-Token'),'no browser secret');
+  h.backend.respond({scenarioId:body.id,versionId:'working-v1',versionNumber:1,publicationStatus:'DRAFT'});await settle(h.fixture);
+  equal(created.versionId,'working-v1','receipt updates list without opening editor');
+  assert(!created.finalization,'no automatic editor navigation');
+  await h.input('Rechercher Dupont et vérifier son statut actif');h.submit();h.backend.fail(409,refusal(true));await settle(h.fixture);
+  const read=h.backend.pending.at(-1)!.request;assert(read.url.endsWith('/working-v1/finalization'),'reload same DRAFT');
+  h.backend.respond({projectId:project.id,scenarioId:body.id,versionId:'working-v1',revision:3,editToken:'a'.repeat(64)});await settle(h.fixture);
+  const proposal=h.backend.pending.at(-1)!.request;
+  assert(proposal.url.endsWith('/working-v1/finalization/preview-proposals'),'new generation is proposal on same version');
+  equal((proposal.body as any).revision,3,'server revision preserved');
+  h.backend.respond({id:'proposal',revision:3});await settle(h.fixture);
+  equal(h.backend.pending.filter(p=>p.request.url.endsWith('/scenario-finalization-drafts')).length,1,'no duplicate scenario');
+  h.fixture.destroy();
+});
+test('generic 409 and technical IA failure never create an artificial successful DRAFT', async () => {
+  for(const [status,body] of [[409,{code:'PREVIEW_NOT_ASSEMBLED',message:'No structured evidence'}],[502,{code:'AI_RESPONSE_INVALID',message:'Invalid'}]]) {
+    const h=await harness(project,true);await h.input('Ouvrir la page des élèves et vérifier le titre');h.submit();
+    h.backend.fail(status as number,body);await settle(h.fixture);
+    equal(h.backend.pending.length,1,'no save without exploitable structured result');
+    equal(h.component.session.state.kind,'error','failure remains explicit');h.fixture.destroy();TestBed.resetTestingModule();
+    TestBed.configureTestingModule({providers:[securityContextFixtureProvider()]});
+  }
+});
+test('ambiguous DRAFT save retries the exact initial command instead of creating duplicates', async () => {
+  const h=await harness(project,true);await h.input('Ouvrir la page des élèves et vérifier le titre');h.submit();
+  h.backend.fail(409,refusal(true));await settle(h.fixture);const first=h.backend.pending.at(-1)!.request.body;
+  h.backend.fail(503,{code:'UNAVAILABLE',message:'Unavailable'});await settle(h.fixture);
+  assert(h.text().includes('DRAFT non enregistré'),'save failure explicit');
+  h.submit();h.backend.fail(409,refusal(true));await settle(h.fixture);
+  equal(JSON.stringify(h.backend.pending.at(-1)!.request.body),JSON.stringify(first),'exact idempotent retry');
+  const body=first as any;h.backend.respond({scenarioId:body.id,versionId:'v',versionNumber:1,publicationStatus:'DRAFT'});await settle(h.fixture);h.fixture.destroy();
+});
 let failures = 0;
 let skipped = 0;
 for (const { name, run, skipReason } of tests) {

@@ -56,6 +56,9 @@ public class RobotCatalogPhysicalProofService {
                 AdminRobotResource resource = resources.remove(verified.relativePath());
                 if (resource == null || verified.sha256() == null || !SHA256.matcher(verified.sha256()).matches())
                     throw new CertificationException("PHYSICAL_PROOF_INVALID");
+                if (resource.sha256() != null && !resource.sha256().equals(verified.sha256())
+                        && !writes.lockOtherActiveProjectsUsingResource(projectId, resource.id()).isEmpty())
+                    throw new CertificationException("RESOURCE_SHARED_BY_ACTIVE_CATALOG");
                 if (!writes.recordPhysicalProof(resource.id(), verified.sha256()))
                     throw new CertificationException("PHYSICAL_PROOF_INVALID");
             }

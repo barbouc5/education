@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { SecurityContextService } from '../../core/services/security-context.service';
 import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { ScenarioArchiveActionComponent } from '../../features/scenarios/scenario-archive-action.component';
 import { DeleteActionComponent } from './delete-action.component';
@@ -221,12 +222,36 @@ test('Projets : synthèse réelle, consultation compacte et aucun choix automati
   equal(h.root.querySelector('h1')?.textContent, 'Mes projets de test', 'titre partagé compact');
   equal(h.root.querySelectorAll('.project-card').length, 2, 'deux cartes');
   equal(h.root.querySelector('.project-metrics')?.textContent?.replace(/\s+/g, ' ').trim(),
-    '2Projets accessibles1Projets actifsProjet de travailAucun projet sélectionné', 'compteurs issus des données');
+    'Projet de travailAucun projet sélectionnéAccessibles2Actifs1', 'projet et compteurs issus des données');
   equal(h.root.querySelector('details.project-filters')?.hasAttribute('open'), false, 'filtres repliés');
   equal(h.root.querySelector('.project-editor'), null, 'formulaire non imposé');
   equal(h.context.project$.value, undefined, 'lecture sans sélection implicite');
   equal(h.writes.length, 0, 'aucune écriture implicite');
   equal([...h.root.querySelectorAll('.project-card')[1].querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === 'Définir comme projet de travail')?.disabled, true, 'projet inactif non sélectionnable');
+  h.fixture.destroy();
+});
+
+test('Projets : récapitulatif fusionné, sélection partagée et compteurs indépendants des filtres', async () => {
+  const h = projectsPage([{ ...project, name: 'EduPilot 2' }, { ...otherProject, active: false }]);
+  equal(h.root.querySelectorAll('.project-metrics').length, 1, 'un seul récapitulatif');
+  equal(h.root.querySelectorAll('.project-metrics > div').length, 3, 'trois sections dans le même encadré');
+  equal(h.root.querySelector('.work-project-summary strong')?.textContent, 'Aucun projet sélectionné', 'absence de sélection explicite');
+  h.click('Définir comme projet de travail', h.root.querySelector('.project-card')!);
+  equal(h.root.querySelector('.work-project-summary strong')?.textContent, 'EduPilot 2', 'projet sélectionné partagé');
+  equal(h.root.querySelectorAll('.project-count strong')[0].textContent, '2', 'accessibles dynamiques');
+  equal(h.root.querySelectorAll('.project-count strong')[1].textContent, '1', 'actifs dynamiques');
+  const search = h.root.querySelector<HTMLInputElement>('input[type=search]')!;
+  search.value = 'introuvable'; search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  await h.fixture.whenStable(); h.fixture.detectChanges();
+  equal(h.root.querySelectorAll('.project-card').length, 0, 'recherche appliquée');
+  equal(h.root.querySelectorAll('.project-count strong')[0].textContent, '2', 'compteur accessible non recalculé depuis les résultats');
+  equal(h.root.querySelectorAll('.project-count strong')[1].textContent, '1', 'compteur actif préservé');
+  const controls = h.root.querySelector('.project-controls')!;
+  assert(controls.querySelector('.project-metrics') && controls.querySelector('.project-filters') && controls.querySelector('.project-header-actions'), 'trois zones dans la même barre');
+  h.click('Réinitialiser les filtres');
+  h.click('Nouveau projet', controls);
+  assert(h.root.querySelector('.project-editor'), 'création accessible depuis la barre');
+  equal(h.root.querySelector('.work-project-summary strong')?.textContent, 'EduPilot 2', 'création sans changer la sélection');
   h.fixture.destroy();
 });
 
@@ -277,7 +302,7 @@ test('Projets : création et modification gardent la révision et les validation
   h.component.projectDraft = { testEngine: 'ROBOT_FRAMEWORK', technicalKey: 'nouveau', name: 'Nouveau projet', description: 'Description', applicationType: 'WEB', active: true, projectRevision: 1 };
   h.root.querySelector('form')!.dispatchEvent(new dom.window.Event('submit', { bubbles: true })); h.fixture.detectChanges();
   equal(h.writes[0].kind, 'create', 'API création existante');
-  equal(h.context.project$.value, undefined, 'création sans changement implicite de contexte');
+  equal(h.context.project$.value?.id, 'created', 'création sélectionne le projet retourné par le serveur');
   h.component.editProject(project); h.fixture.detectChanges(); h.click('Modifier le projet');
   await h.fixture.whenStable(); h.fixture.detectChanges();
   equal(h.root.querySelector<HTMLInputElement>('input[name=technicalKey]')?.disabled, true, 'clé immuable');
@@ -431,6 +456,31 @@ test('Projets : renommage et régénération gardent la clé immuable du projet 
   assert(!Array.from(h.root.querySelectorAll('button')).some(button => button.textContent?.includes('Régénérer')), 'action absente en modification');
   h.component.saveProject();
   equal((h.writes[0].payload as TestProject).technicalKey, project.technicalKey, 'clé conservée dans la requête');
+  h.fixture.destroy();
+});
+
+test('Projets : création sélectionne le nouveau projet et conserve les autres projets', () => {
+  const created = { ...otherProject, id: 'created', robotConfigured: true };
+  const response = new Subject<TestProject>();
+  const h = projectsPage([project, created], { createProject: () => response });
+  h.context.selectProject(project);
+  h.component.newProject(); h.component.onProjectNameChange('Nouveau projet'); h.component.saveProject();
+  equal(h.context.project$.value?.id, project.id, 'ancien contexte pendant création');
+  response.next(created); response.complete(); h.fixture.detectChanges();
+  equal(h.context.project$.value?.id, created.id, 'nouveau projet sélectionné');
+  equal(h.component.projects.length, 2, 'projet historique conservé');
+  h.fixture.destroy();
+});
+
+test('Projets : erreur 409 de création ne change pas le projet de travail', () => {
+  const response = new Subject<TestProject>();
+  const h = projectsPage([project], { createProject: () => response });
+  h.context.selectProject(project);
+  h.component.newProject(); h.component.onProjectNameChange('Nouveau projet'); h.component.saveProject();
+  response.error({ status: 409, error: { code: 'PROJECT_TECHNICAL_KEY_CONFLICT', message: 'Identifiant technique déjà utilisé' } });
+  h.fixture.detectChanges();
+  equal(h.context.project$.value?.id, project.id, 'sélection inchangée après refus serveur');
+  assert(h.component.message.includes('déjà utilisé'), 'diagnostic serveur conservé');
   h.fixture.destroy();
 });
 
@@ -1118,6 +1168,24 @@ test('Scénarios : corbeilles de scénario et de versions vérifiées par le ser
   assert(!fixture.nativeElement.querySelector('button app-delete-icon'),'aucun bouton imbriqué');
   fixture.destroy();
 });
+for (const mode of ['draft','published','denied','archived','inactive'] as const) test(`Scénarios Finaliser : ${mode}`,()=>{
+  TestBed.configureTestingModule({imports:[ScenarioWorkflowCardComponent],providers:[
+    {provide:ScenarioWorkflowCenterService,useValue:{currentVersion:()=>undefined}},
+    {provide:SecurityContextService,useValue:{...securityContextFixtureProvider().useValue,can:()=>mode!=='denied'}},
+    {provide:DeletionService,useValue:{eligibility:()=>of({name:'Scénario',allowed:false,blockers:[]})}}]});
+  const fixture=TestBed.createComponent(ScenarioWorkflowCardComponent);
+  fixture.componentRef.setInput('item',{scenario:{id:'s',projectId:'p',businessName:'Élèves',status:mode==='archived'?'ARCHIVED':'ACTIVE'},executions:[],versions:
+    mode==='published'?[{id:'v1',versionNumber:1,publicationStatus:'PUBLISHED'}]:[{id:'v1',versionNumber:1,publicationStatus:'PUBLISHED'},{id:'v2',versionNumber:2,publicationStatus:'DRAFT'},{id:'v3',versionNumber:3,publicationStatus:'DRAFT'}]});
+  fixture.componentRef.setInput('editableProject',mode!=='inactive');fixture.detectChanges();
+  const buttons=fixture.nativeElement.querySelectorAll('.finalize-button');equal(buttons.length,mode==='draft'?1:0,'une seule action selon statut et droits');
+  if(mode==='draft') {
+    let selected='';fixture.componentInstance.finalize.subscribe(v=>selected=v);buttons[0].click();
+    equal(selected,'v3','dernière version DRAFT ciblée');assert(buttons[0].getAttribute('aria-label').includes('Élèves'),'nom accessible');
+    assert(!buttons[0].closest('.card-heading'),'aucun bouton imbriqué');
+  }
+  fixture.destroy();
+});
+
 test('Scénarios : actualisation après suppression conserve les filtres et les autres sélections', () => {
   // Exercise the callback without initializing page data loaders or business actions.
   const page=Object.create(ScenarioWorkflowCenterComponent.prototype) as ScenarioWorkflowCenterComponent;

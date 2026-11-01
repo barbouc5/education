@@ -3,6 +3,7 @@
 param(
     [ValidateSet('Start', 'Update', 'Verify', 'Stop', 'RotateKey', 'KubernetesPlan')][string]$Command = 'Verify',
     [switch]$Functional,
+    [switch]$MultiProject,
     [switch]$ConfirmRotation,
     [string]$Namespace = 'edupilot-integration',
     [string]$AiImage, [string]$ApiImage, [string]$WebImage, [string]$TestWebImage,
@@ -61,6 +62,7 @@ function Get-ITJson([string]$Uri) {
         throw 'Functional HTTP preflight failed. Inspect server diagnostic codes; secrets were not printed.'
     }
 }
+if ($MultiProject -and (-not $Functional -or $Command -ne 'Verify')) { throw 'MULTIPROJECT_REQUIRES_VERIFY_FUNCTIONAL' }
 Push-Location $root
 $lock = $null
 try {
@@ -169,6 +171,33 @@ try {
     & (Join-Path $PSScriptRoot 'Test-EduPilotDev.ps1') -CreateDeterministicPreview:$Functional -CreateAiPreview:$Functional
     if ($Functional) {
         & (Join-Path $PSScriptRoot 'Test-EduPilotDev.ps1') -CreateDeterministicPreview -CreateAiPreview -Route '/cours'
+    }
+    if ($MultiProject) {
+        # Explicit opt-in creates only a dedicated project and previews. Never creates/deletes scenarios.
+        $key = 'multiproject-' + [guid]::NewGuid().ToString('N')
+        $body = @{technicalKey=$key; name='IT multiproject V4'; applicationType='ANGULAR_SPRING'; active=$true; testEngine='ROBOT_FRAMEWORK'} | ConvertTo-Json -Compress
+        $response = Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://127.0.0.1:14300/api/test-projects' `
+            -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 300
+        try {
+            if ([int]$response.StatusCode -ne 201) { throw 'MULTIPROJECT_CREATE_EXPECTED_201' }
+            $created = $response.Content | ConvertFrom-Json
+        } finally { $response.RawContentStream.Dispose() }
+        if (-not $created.id -or -not $created.robotConfigured) { throw 'MULTIPROJECT_ROBOT_NOT_INITIALIZED' }
+        Write-Host "Dedicated multiproject test project: $($created.id) ($key)"
+        $deadline = [DateTime]::UtcNow.AddSeconds(180)
+        do {
+            $readiness = Get-ITJson "http://127.0.0.1:14300/api/test-projects/$($created.id)/robot-catalog/eligibility"
+            if ($readiness.projectId -ne $created.id) { throw 'MULTIPROJECT_ELIGIBILITY_PROJECT_MISMATCH' }
+            if ($readiness.eligible -and $readiness.status -eq 'ELIGIBLE') { break }
+            if ($readiness.status -notin @('CATALOG_PROFILE_INACTIVE','CATALOG_VALIDATION_MISSING','CATALOG_ACTIVATION_MISSING','CATALOG_CERTIFICATION_MISSING') -or [DateTime]::UtcNow -ge $deadline) {
+                throw "MULTIPROJECT_V4_NOT_READY: $($readiness.status)"
+            }
+            Start-Sleep -Seconds 5
+        } while ($true)
+        foreach ($route in @('/eleves','/cours')) {
+            & (Join-Path $PSScriptRoot 'Test-EduPilotDev.ps1') -ProjectId $created.id -CreateDeterministicPreview -CreateAiPreview -Route $route
+        }
+        Write-Host 'Independent project V4 admission and four real previews verified. Test project retained; no DRAFT created.'
     }
     # Reach Ollama from AI's network, not just the Windows host; only list model names.
     Invoke-ITDocker ($compose + @('exec','-T','ai','wget','-q','-O','/dev/null','http://host.docker.internal:11434/api/tags'))

@@ -6,7 +6,7 @@ import { ScenarioPreparationAudits } from '../../core/models/robot-scenario-work
 
 export type ScenarioWorkflowFilter = 'ALL' | 'PASSED' | 'FAILED' | 'BLOCKED' | 'DRAFT';
 export type WorkflowStepState = 'COMPLETED' | 'IN_PROGRESS' | 'BLOCKED' | 'NOT_STARTED' | 'NOT_APPLICABLE' | 'UNKNOWN';
-export type ScenarioWorkflowAction = 'VALIDATION' | 'PUBLICATION' | 'EXECUTION';
+export type ScenarioWorkflowAction = 'VALIDATION' | 'PUBLICATION' | 'EXECUTION' | 'EDIT';
 
 export interface ScenarioWorkflowItem {
   scenario: PersistedRobotScenario;

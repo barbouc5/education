@@ -2,7 +2,7 @@ import { RobotPlan } from './robot-scenario.models';
 import { AssembledRobotPlan } from './robot-specification.models';
 import { isAssembled } from './robot-scenario-workflow.models';
 
-export type ScenarioVersionProvenance = { projectId: string; scenarioId: string; versionId: string } & (
+export type ScenarioVersionProvenance = { projectId: string; scenarioId: string; versionId: string; generationMode?: string } & (
   { kind: 'HISTORICAL'; robotPlanAssembly: null } | { kind: 'DETERMINISTIC'; robotPlanAssembly: AssembledRobotPlan }
 );
 export function isScenarioVersionProvenance(value: unknown, projectId: string, scenarioId: string, versionId: string): value is ScenarioVersionProvenance {

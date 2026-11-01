@@ -1,7 +1,8 @@
 # Read-only by default. Opt-in preview check never creates a DRAFT/certification.
 [CmdletBinding()]
 param([switch]$CreateDeterministicPreview, [switch]$CreateAiPreview, [switch]$SelfTest,
-    [ValidateSet('/eleves', '/cours')][string]$Route = '/eleves')
+    [ValidateSet('/eleves', '/cours')][string]$Route = '/eleves',
+    [guid]$ProjectId = '00000000-0000-0000-0000-000000000001')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -170,7 +171,7 @@ try {
             throw "IT service $name is missing, stopped or unhealthy."
         }
     }
-    $project = '00000000-0000-0000-0000-000000000001'
+    $project = $ProjectId.ToString()
     # Exercise the actual Angular same-origin proxy, not only the exposed AI port.
     $scope = "http://127.0.0.1:14300/api/test-projects/$project"
     try {

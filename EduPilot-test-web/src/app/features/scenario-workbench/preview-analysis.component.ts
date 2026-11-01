@@ -158,7 +158,7 @@ type PreviewSection = 'understanding' | 'mapping' | 'diagnostics' | 'assembly';
     </details>
   `,
   styles: [`
-    :host { display: grid; gap: 13px; }
+    :host { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 13px; }
     h4 { margin: 18px 0 8px; } li + li { margin-top: 10px; } li p { margin: 5px 0; }
     .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0 24px; }
     .muted, small { color: var(--color-text-secondary); }
@@ -166,12 +166,16 @@ type PreviewSection = 'understanding' | 'mapping' | 'diagnostics' | 'assembly';
     pre { overflow: auto; max-height: 420px; padding: 14px; background: var(--color-bg-app); border-radius: 8px; }
     code, pre, li, p { overflow-wrap: anywhere; }
     .workflow-disclosure .disclosure-content > h4:first-child { margin-top: 0; }
-    .server-refusal { padding: 12px; border: 1px solid var(--color-status-danger-text); border-radius: 10px; color: var(--color-status-danger-text); background: var(--color-status-danger-bg); }
+    .server-refusal { overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--color-status-danger-text); border-radius: 10px; color: var(--color-status-danger-text); background: var(--color-status-danger-bg); }
     .server-refusal p { margin: 6px 0 0; }
     .json-details { margin-top: 14px; border-top: 1px solid #ececec; }
     .json-details > summary { padding: 12px 0; cursor: pointer; }
     .json-details > summary:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
     summary.temporarily-disabled { pointer-events: none; cursor: default; }
+    @media (max-width: 600px) {
+      .workflow-disclosure > summary { flex-wrap: wrap; }
+      .workflow-disclosure .disclosure-status { max-width: 100%; overflow-wrap: anywhere; }
+    }
   `]
 })
 export class PreviewAnalysisComponent implements OnChanges {
@@ -233,7 +237,8 @@ export class PreviewAnalysisComponent implements OnChanges {
     return ({ MAPPED: 'Associé', CAPABILITY_MISSING: 'Capacité indisponible', AMBIGUOUS: 'Correspondance ambiguë',
       ARGUMENT_INVALID: 'Argument invalide', NOT_EVALUATED: 'Non évalué' } as Record<string, string>)[status] ?? status;
   }
-  capabilityLabel(type: string): string {
+  capabilityLabel(type: string | null): string {
+    if (type === null) return 'Association humaine au catalogue V4';
     return ({ NAVIGATION: 'Navigation', PAGE_TITLE_VERIFICATION: 'Vérification du titre', SHELL_VERIFICATION: 'Vérification du shell',
       UNSUPPORTED: 'Capacité non prise en charge' } as Record<string, string>)[type] ?? type;
   }

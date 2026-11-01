@@ -85,7 +85,8 @@ import { ScenarioWorkflowCardComponent } from './scenario-workflow-card.componen
             [item]="item" [expanded]="expandedId === item.scenario.id"
             [selectedVersionId]="selectedVersionByScenario[item.scenario.id]"
             (toggle)="toggle(item)"
-            (selectVersion)="selectVersion(item, $event)" (versionRead)="onWorkspaceVersion($event)" (removed)="onDeleted(item.scenario.id)" (archived)="reload()" />
+            [editableProject]="!!project?.active" (finalize)="finalize(item, $event)"
+            [editVersionId]="editVersionId" (versionCreated)="onDerivedVersion($event)" (selectVersion)="selectVersion(item, $event)" (versionRead)="onWorkspaceVersion($event)" (removed)="onDeleted(item.scenario.id)" (archived)="reload()" />
         </div>
         <p *ngIf="!loading && !error && items.length && !visibleItems.length" class="message">Aucun scénario ne correspond à ce filtre.</p>
         <p *ngIf="linkDiagnostic" class="message error" role="alert">{{ linkDiagnostic }}</p>
@@ -106,17 +107,18 @@ import { ScenarioWorkflowCardComponent } from './scenario-workflow-card.componen
     .filters button{display:inline-flex;align-items:center;gap:8px;border:1px solid #d6d6d6;border-radius:999px;background:#fff;color:#555;padding:6px 13px;font:inherit;font-size:14px;cursor:pointer}
     .filters button.active{border-color:#111;background:#111;color:#fff}.filters button:disabled{cursor:default;opacity:.7}
     .filters button span{font-size:12px}.scenario-section{padding-top:22px}.section-heading{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin:0 0 14px}
-    .section-heading h2{margin:0;font-size:16px;font-weight:650}.section-heading span{color:#777;font-size:13px}.scenario-list{display:grid;gap:13px}
+    .section-heading h2{margin:0;font-size:16px;font-weight:650}.section-heading span{color:#777;font-size:13px}.scenario-list{display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
     .message{padding:12px 0;color:#626262}.message.error{color:#ad3420}.data-note{margin:18px 0 0;color:#727272;font-size:13px;line-height:1.45}
     .new-scenario-card{margin:16px 0;padding:16px;background:#fff;border:1px solid #dedede;border-radius:16px}
     .new-scenario-toggle{width:100%;display:flex;align-items:center;gap:12px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;padding:4px}
     .new-scenario-toggle:focus-visible{outline:2px solid #111;outline-offset:4px;border-radius:8px}.new-scenario-chevron{font-size:24px;line-height:1;width:22px;text-align:center}
-    .new-scenario-heading{display:grid;gap:4px;flex:1}.new-scenario-heading strong{font-size:16px}.new-scenario-heading span{font-size:13px;color:#666}
+    .new-scenario-heading{display:grid;gap:4px;flex:1;min-width:0;overflow-wrap:anywhere}.new-scenario-heading strong{font-size:16px}.new-scenario-heading span{font-size:13px;color:#666}
     .new-scenario-content{padding-top:16px}.new-scenario-content[hidden]{display:none!important}
     .mode-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:18px}.mode-options button{display:grid;gap:6px;text-align:left;border:1px solid #ddd;border-radius:13px;background:#fff;padding:15px;color:#444;cursor:pointer}
     .mode-options button.selected{border-color:#111;box-shadow:0 0 0 1px #111;background:#f8f8f8}.mode-options button.unavailable{cursor:not-allowed;opacity:.65}
     .mode-options span{font-size:13px;color:#777}
     @media(max-width:640px){.workflow-center{padding:16px;border-radius:16px}.center-header{align-items:stretch;flex-direction:column}.header-actions{justify-content:stretch}.header-actions>*{flex:1}.project-picker select{width:100%;max-width:none}.new-button{padding:9px 13px}.mode-options{grid-template-columns:1fr}}
+    @media(max-width:640px){.new-scenario-toggle{flex-wrap:wrap}.new-scenario-toggle .disclosure-status{max-width:100%;overflow-wrap:anywhere}}
   `]
 })
 export class ScenarioWorkflowCenterComponent implements OnInit, OnDestroy {
@@ -353,9 +355,22 @@ export class ScenarioWorkflowCenterComponent implements OnInit, OnDestroy {
     }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
+  editVersionId?: string;
+  finalize(item: ScenarioWorkflowItem, versionId: string): void {
+    if (!this.project?.active || item.scenario.status !== 'ACTIVE' || item.scenario.projectId !== this.project.id
+        || !item.versions?.some(v => v.id === versionId && v.publicationStatus === 'DRAFT')) return;
+    this.editVersionId = versionId;
+    this.openSelectedVersion(item,versionId,true);
+  }
+  onDerivedVersion(receipt: DraftFromPreviewReceipt): void {
+    this.editVersionId = receipt.versionId;
+    this.onDraftCreated(receipt);
+  }
+
   onDraftCreated(receipt: DraftFromPreviewReceipt): void {
     const project = this.project;
     if (!project?.active || receipt.publicationStatus !== 'DRAFT') return;
+    if (receipt.finalization) this.editVersionId = receipt.versionId;
     this.draftToOpen = { projectId: project.id, receipt };
     void this.router.navigate([], { relativeTo: this.route, queryParams: {
       projectId: project.id, scenarioId: receipt.scenarioId, versionId: receipt.versionId

@@ -193,4 +193,14 @@ class RobotPlanValidatorTest {
         assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
                 .isInstanceOf(InvalidRobotPlanException.class).hasMessageContaining("longueur maximale");
     }
+    @Test void acceptsLiteralPipeOnlyInTextArguments() {
+        var plan=planWith(new RobotStep("Verifier le titre de page",List.of("Eleves | Scholar MBA")));
+        assertThatCode(()->validator.validate(plan,RobotTestFixtures.catalogSnapshot())).doesNotThrowAnyException();
+        for (String unsafe:List.of("Eleves |  Log", "Eleves |\nLog", "Eleves |\tLog", "${title} | Scholar MBA"))
+            assertThatThrownBy(()->validator.validate(planWith(new RobotStep("Verifier le titre de page",List.of(unsafe))),RobotTestFixtures.catalogSnapshot()))
+                    .isInstanceOf(InvalidRobotPlanException.class);
+        assertThatThrownBy(()->validator.validate(planWith(new RobotStep("Aller a la page EduPilot",List.of("/eleves|/cours"))),RobotTestFixtures.catalogSnapshot()))
+                .isInstanceOf(InvalidRobotPlanException.class);
+    }
+
 }

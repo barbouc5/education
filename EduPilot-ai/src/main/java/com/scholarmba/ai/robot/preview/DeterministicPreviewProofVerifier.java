@@ -42,8 +42,8 @@ public class DeterministicPreviewProofVerifier {
         if (!codec.knowsKey(evidence.integrityKeyId()))
             throw new PreviewException(409, "DETERMINISTIC_PREVIEW_KEY_UNKNOWN");
         if (!codec.verify(evidence, row.integrityHash())
-                || (evidence.schemaVersion() != 1 && evidence.schemaVersion() != 2)
-                || (evidence.schemaVersion() == 1 ? evidence.logicalCatalog() != null : evidence.logicalCatalog() == null)
+                || (evidence.schemaVersion() != 1 && evidence.schemaVersion() != 2 && evidence.schemaVersion() != 3)
+                || (evidence.schemaVersion() == 2 ? evidence.logicalCatalog() == null : evidence.logicalCatalog() != null)
                 || !"DETERMINISTIC".equals(evidence.generationMode())
                 || !row.id().equals(evidence.id())
                 || !projectId.equals(evidence.projectId())

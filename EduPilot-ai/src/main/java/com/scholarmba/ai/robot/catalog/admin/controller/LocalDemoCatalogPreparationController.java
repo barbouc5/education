@@ -18,13 +18,19 @@ import java.util.UUID;
 @RequestMapping("/api/test-projects/{projectId}/robot-catalog")
 public class LocalDemoCatalogPreparationController {
     private final LocalDemoCatalogPreparationService preparation;
+    private final com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning;
 
-    public LocalDemoCatalogPreparationController(LocalDemoCatalogPreparationService preparation) {
+    public LocalDemoCatalogPreparationController(LocalDemoCatalogPreparationService preparation,
+            com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning) {
         this.preparation = preparation;
+        this.provisioning = provisioning;
     }
 
     @PostMapping("/prepare-local")
     public LocalCatalogPreparationResponse prepare(@PathVariable UUID projectId) {
-        return preparation.prepare(projectId);
+        provisioning.initializeForRepair(projectId); // only entirely absent configuration is seeded
+        var result = preparation.prepareConfiguredProject(projectId);
+        provisioning.recordResult(result);
+        return result;
     }
 }

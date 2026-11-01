@@ -1,24 +1,24 @@
+import { FinalizationSeed, RobotScenarioWorkflowApiService } from '../../core/services/robot-scenario-workflow-api.service';
+import { workbenchProblem } from './scenario-workbench.state';
 import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
 import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
-import { AfterViewChecked, Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output, ViewChild, inject } from '@angular/core';
+import { AfterViewChecked, Component, DoCheck, ElementRef, EventEmitter, HostListener, Injector, Input, OnDestroy, OnInit, Output, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Subscription, timer } from 'rxjs';
 import { ProjectContextService } from '../../core/services/project-context.service';
 import { RobotPlanPreviewApiService } from '../../core/services/robot-plan-preview-api.service';
-import { TestProjectService } from '../../core/services/test-project.service';
 import { PageHeaderComponent } from '../../shared/ui/page-header.component';
 import { PreviewAnalysisComponent } from './preview-analysis.component';
 import { ScenarioWorkbenchSession } from './scenario-workbench.state';
-import { PreviewDraftComponent } from './preview-draft.component';
 import { DraftFromPreviewReceipt, RobotPlanPreviewAnalysis } from '../../core/models/robot-scenario-workflow.models';
 import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.models';
 
 @Component({
   selector: 'app-scenario-workbench',
   standalone: true,
-  imports: [SecurityActionDirective, CommonModule, FrenchDatePipe, FormsModule, RouterLink, PageHeaderComponent, PreviewAnalysisComponent, PreviewDraftComponent],
+  imports: [SecurityActionDirective, CommonModule, FrenchDatePipe, FormsModule, RouterLink, PageHeaderComponent, PreviewAnalysisComponent],
   template: `
     @if (!embedded) { <app-page-header eyebrow="Atelier de scénarios" title="Comprendre un scénario métier"
       subtitle="Décrivez votre besoin, puis examinez la compréhension IA et son assemblage Robot dans une même preview.">
@@ -50,10 +50,10 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
         @if (session.text.length > 0 && !session.validText) { Précisez la description pour respecter ces limites. }
       </p>
       <button type="submit" class="primary-button" [class.is-loading]="session.state.kind === 'loading'"
-        [disabled]="!session.canGenerate" [attr.aria-busy]="session.state.kind === 'loading'" [attr.aria-describedby]="session.state.kind === 'loading' ? 'workbench-loading' : 'workbench-scope-note'" eduPilotAction="SCENARIO_CREATE" [securityProject]="session.project?.id">
+        [disabled]="!session.canGenerate || finalizationBusy" [attr.aria-busy]="session.state.kind === 'loading'" [attr.aria-describedby]="session.state.kind === 'loading' ? 'workbench-loading' : 'workbench-scope-note'" eduPilotAction="SCENARIO_CREATE" [securityProject]="session.project?.id">
         {{ session.state.kind === 'loading' ? 'Analyse en cours…' : 'Demander une preview IA' }}
       </button>
-      <p class="muted scope-note" id="workbench-scope-note">Cette étape prépare une preview. Elle ne crée pas de DRAFT et ne publie ni n’exécute de scénario.</p>
+      <p class="muted scope-note" id="workbench-scope-note">Un résultat métier exploitable est conservé en DRAFT. Retrouvez-le dans la liste pour le finaliser. Aucune publication ni exécution n’est déclenchée.</p>
     </form>
 
     <section #feedback class="feedback" tabindex="-1" aria-labelledby="workbench-state-title"
@@ -108,51 +108,18 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
           <div id="preview-assembly-content" class="preview-assembly-content">
             <app-preview-analysis [analysis]="currentAnalysis" [assembly]="currentAssembly" [refusal]="refusalDetails"
               [parentCollapsed]="!previewParentOpen" />
-            @if (preview; as receipt) {
-              @if (session.project; as project) {
-                <details class="workflow-disclosure draft-disclosure" [open]="draftSectionOpen" (toggle)="onDraftSectionToggle($event)">
-                  <summary aria-controls="preview-draft-content" [attr.aria-expanded]="draftSectionOpen"
-                    [attr.aria-disabled]="!previewParentOpen" [attr.tabindex]="previewParentOpen ? 0 : -1"
-                    [attr.aria-describedby]="previewParentOpen ? null : 'preview-parent-closed-hint'"
-                    [class.temporarily-disabled]="!previewParentOpen" (click)="guardDraftToggle($event)">
-                    <span class="disclosure-title">Créer un scénario DRAFT</span>
-                    <span class="disclosure-summary">{{ draftSectionSummary }}</span>
-                    <span class="disclosure-status" [attr.data-tone]="draftSectionTone">{{ draftSectionStatus }}</span>
-                    @if (!previewParentOpen) { <span class="locked-section-indicator" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5.5 8V6a4.5 4.5 0 0 1 9 0v2M4 8h12v10H4z" /></svg></span> }
-                  </summary>
-                  <div class="disclosure-content" id="preview-draft-content" [hidden]="!previewParentOpen || !draftSectionOpen">
-                    <app-preview-draft [projectId]="project.id" [preview]="receipt" [expired]="session.state.kind === 'expired'"
-                      (draftCreated)="onDraftCreated($event)" />
-                  </div>
-                </details>
-              }
-            } @else {
-              <details class="workflow-disclosure draft-disclosure" [open]="draftSectionOpen" (toggle)="onDraftSectionToggle($event)">
-                <summary aria-controls="preview-draft-unavailable-content" [attr.aria-expanded]="draftSectionOpen"
-                  [attr.aria-disabled]="!previewParentOpen" [attr.tabindex]="previewParentOpen ? 0 : -1"
-                  [attr.aria-describedby]="previewParentOpen ? null : 'preview-parent-closed-hint'"
-                  [class.temporarily-disabled]="!previewParentOpen" (click)="guardDraftToggle($event)">
-                  <span class="disclosure-title">Créer un scénario DRAFT</span>
-                  <span class="disclosure-summary">{{ refusalDetails?.message || 'Une preview assemblée est requise.' }}</span>
-                  <span class="disclosure-status" data-tone="danger">INDISPONIBLE</span>
-                  @if (!previewParentOpen) { <span class="locked-section-indicator" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M5.5 8V6a4.5 4.5 0 0 1 9 0v2M4 8h12v10H4z" /></svg></span> }
-                </summary>
-                <div class="disclosure-content" id="preview-draft-unavailable-content" [hidden]="!previewParentOpen || !draftSectionOpen">
-                  <p>Le serveur n’a pas fourni de preview consommable. Aucun brouillon ne peut être créé à partir de ce résultat.</p>
-                  @if (refusalDetails) { <p role="alert"><strong>{{ refusalDetails.code }}</strong> — {{ refusalDetails.message }}</p> }
-                </div>
-              </details>
-            }
             <aside class="scope-note glass-panel">L’assemblage ne vaut ni validation métier, ni permission de publication ou d’exécution.</aside>
           </div>
         </section>
       }
     }
+    <p *ngIf="finalizationBusy" role="status">Enregistrement du DRAFT…</p>
+    <p *ngIf="finalizationMessage" role="status">{{ finalizationMessage }}</p>
     <span id="preview-parent-closed-hint" class="visually-hidden">Ouvrez la carte « Preview assemblée » pour accéder aux sections.</span>
   `,
   styles: [`
-    :host { display: grid; gap: 18px; }
-    .creation-form-content { display: grid; gap: 12px; }
+    :host { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 18px; }
+    .creation-form-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .creation-form-content[hidden] { display: none !important; }
     .context-panel, .editor, aside { padding: 22px; }
     .context-panel h3 { margin-top: 0; }
@@ -163,7 +130,7 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
     textarea:focus-visible, a:focus-visible { outline: 2px solid var(--color-accent-indigo); outline-offset: 4px; }
     button:focus-visible, .feedback:focus {
       outline: 2px solid #111; outline-offset: 4px; }
-    .editor { display: grid; gap: 8px; }
+    .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .editor > p { margin: 0; }
     .editor-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0;
       font-size: 13px; color: var(--color-text-secondary); }
@@ -184,7 +151,7 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
     .parent-heading { display: grid; gap: 4px; flex: 1; min-width: 0; }
     .parent-title { font-size: 18px; font-weight: 750; }
     .parent-subtitle { color: var(--color-text-secondary); font-size: 13px; overflow-wrap: anywhere; }
-    .preview-assembly-content { display: grid; gap: 13px; margin-top: 18px; }
+    .preview-assembly-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; margin-top: 18px; }
     .parent-collapsed .preview-assembly-content { margin-top: 14px; }
     .temporarily-disabled { pointer-events: none; cursor: default !important; opacity: .9; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
@@ -197,14 +164,62 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
   @Input() embedded = false;
   @Input() creationFormOpen = true;
   @Output() draftCreated = new EventEmitter<DraftFromPreviewReceipt>();
-  readonly session = new ScenarioWorkbenchSession(inject(RobotPlanPreviewApiService));
+  readonly session = new ScenarioWorkbenchSession(inject(RobotPlanPreviewApiService), undefined, () => this.keepDraft());
+  finalizationBusy = false;
+  finalizationMessage = '';
+  private readonly drafts = new Map<string, { command: {id: string; name: string; description: string; steps: FinalizationSeed[]}; receipt?: DraftFromPreviewReceipt }>();
+  private readonly injector = inject(Injector);
+  private keepDraft(): void {
+    const project = this.session.project;
+    if (this.finalizationBusy || !project?.active || !this.session.validText || !this.analysis) return;
+    const description = this.session.text;
+    const steps = this.analysis.understanding.steps.map((step,index) => {
+      const mapped = this.analysis?.mappingDiagnostics.find(d => d.stepIndex === index);
+      const assembled = this.assembly;
+      const trace = assembled?.status === 'ASSEMBLED' ? assembled.traces.find(t => t.businessStepIndex === index) : undefined;
+      const instruction = assembled?.status === 'ASSEMBLED' && trace ? assembled.plan.steps[trace.robotStepIndex] : undefined;
+      return {id: crypto.randomUUID(),description: [step.action,step.assertion].filter(Boolean).join(' — ') || 'Étape à préciser',
+        keywordName: instruction?.keyword ?? mapped?.keywordName ?? null,arguments: instruction?.arguments ?? mapped?.capability?.arguments ?? step.data};
+    });
+    let draft = this.drafts.get(project.id);
+    if (!draft) {
+      draft = {command: {id: crypto.randomUUID(),name: description.trim().replace(/\s+/g,' ').slice(0,120),description,steps}};
+      this.drafts.set(project.id,draft);
+    }
+    const entry = draft;
+    const api = this.injector.get(RobotScenarioWorkflowApiService);
+    this.finalizationBusy = true; this.finalizationMessage = '';
+    const failed = (error: unknown) => {
+      this.finalizationBusy = false;
+      if (this.session.project?.id === project.id) {
+        const problem = workbenchProblem(error);
+        this.finalizationMessage = 'DRAFT non enregistré : ' + problem.message + (problem.code ? ` (${problem.code}, HTTP ${problem.status})` : '') + ' Le DRAFT existant est conservé. Le résultat reste affiché ; réessayez la preview pour reprendre l’enregistrement.';
+      }
+    };
+    const propose = (receipt: DraftFromPreviewReceipt) => {
+      this.subscriptions.add(api.getFinalization(project.id,receipt.scenarioId,receipt.versionId).subscribe({next: work => {
+        if (work.projectId !== project.id || work.scenarioId !== receipt.scenarioId || work.versionId !== receipt.versionId) { failed(new Error('Invalid scope')); return; }
+        this.subscriptions.add(api.importFinalizationPreview(project.id,receipt.scenarioId,receipt.versionId,work.revision,work.editToken,description,steps).subscribe({next: () => {
+          this.finalizationBusy = false;
+          if (this.session.project?.id === project.id) this.finalizationMessage = 'Nouvelle proposition conservée sur le même DRAFT. Cliquez sur « Finaliser » dans la liste pour la comparer et l’accepter ou la refuser.';
+        },error: failed}));
+      },error: failed}));
+    };
+    if (entry.receipt) { propose(entry.receipt); return; }
+    this.subscriptions.add(api.createFinalizationDraft(project.id,entry.command).subscribe({next: receipt => {
+      this.finalizationBusy = false;
+      if (receipt.scenarioId !== entry.command.id || receipt.publicationStatus !== 'DRAFT') { failed(new Error('Invalid receipt')); return; }
+      entry.receipt = receipt;
+      if (this.session.project?.id !== project.id) return;
+      this.finalizationMessage = 'DRAFT enregistré. Cliquez sur « Finaliser » dans la liste des scénarios pour le compléter.';
+      this.draftCreated.emit(receipt);
+      if (entry.command.description !== description || JSON.stringify(entry.command.steps.map(({id,...step}) => step)) !== JSON.stringify(steps.map(({id,...step}) => step))) { this.finalizationBusy = true; propose(receipt); }
+    },error: failed}));
+  }
   private readonly context = inject(ProjectContextService);
-  private readonly projects = inject(TestProjectService);
   private readonly subscriptions = new Subscription();
   private focusOutcome = false;
   @ViewChild('feedback', { static: true }) feedback!: ElementRef<HTMLElement>;
-  @ViewChild(PreviewDraftComponent) private draftComponent?: PreviewDraftComponent;
-  draftSectionOpen = true;
   previewParentOpen = true;
   private lastAnalysis?: RobotPlanPreviewAnalysis;
   private lastAssembly?: RobotPlanAssemblyResult;
@@ -214,7 +229,8 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
     this.subscriptions.add(timer(1000, 1000).subscribe(() => this.session.refreshExpiration()));
   }
   generate(): void {
-    if (!this.session.canGenerate) return;
+    if (!this.session.canGenerate || this.finalizationBusy) return;
+    this.finalizationMessage = '';
     this.focusOutcome = true;
     this.session.generate();
   }
@@ -232,33 +248,6 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
     return this.session.state.kind === 'refused'
       ? { code: this.session.state.refusal.code, message: this.session.state.refusal.message } : undefined;
   }
-  get draftSectionStatus(): string {
-    const state = this.draftComponent?.session?.state;
-    if (!state) return this.session.state.kind === 'expired' ? 'EXPIRÉE' : 'À compléter';
-    if (state.kind === 'pending') return 'EN COURS';
-    if (state.kind === 'success') return state.receipt.publicationStatus;
-    if (state.kind === 'error' || state.kind === 'ambiguous') return state.code ?? 'ERREUR';
-    return 'À compléter';
-  }
-  get draftSectionTone(): string {
-    const state = this.draftComponent?.session?.state;
-    if (state?.kind === 'success') return 'success';
-    if (state?.kind === 'error' || state?.kind === 'ambiguous' || this.session.state.kind === 'expired') return 'danger';
-    if (state?.kind === 'pending') return 'warning';
-    return '';
-  }
-  get draftSectionSummary(): string {
-    const state = this.draftComponent?.session?.state;
-    if (state?.kind === 'success') return `Scénario ${state.receipt.scenarioId} · version V${state.receipt.versionNumber} reçue du serveur`;
-    if (state?.kind === 'error' || state?.kind === 'ambiguous') return state.message;
-    if (state?.kind === 'pending') return 'Demande explicite en cours';
-    return this.session.state.kind === 'expired' ? 'La preview a expiré' : 'Nom métier et description requis';
-  }
-  onDraftSectionToggle(event: Event): void { this.draftSectionOpen = (event.currentTarget as HTMLDetailsElement).open; }
-  guardDraftToggle(event: Event): void {
-    if (!this.previewParentOpen) event.preventDefault();
-  }
-  onDraftCreated(receipt: DraftFromPreviewReceipt): void { this.draftCreated.emit(receipt); }
   get stateTitle(): string {
     const state = this.session.state;
     switch (state.kind) {
@@ -269,7 +258,7 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
       case 'error': return state.problem.title;
       case 'refused': return state.refusal.analysis.understandingStatus === 'INCOMPLETE' ? 'Compréhension incomplète'
         : state.refusal.analysis.understandingStatus === 'INVALID' ? 'Compréhension à corriger'
-        : 'Analyse refusée — mapping indisponible';
+        : 'Compréhension disponible — assemblage incomplet';
     }
   }
   @HostListener('window:focus') @HostListener('document:visibilitychange')
@@ -282,7 +271,6 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
       && (currentAnalysis !== this.lastAnalysis || currentAssembly !== this.lastAssembly)) {
       this.lastAnalysis = currentAnalysis;
       this.lastAssembly = currentAssembly;
-      this.draftSectionOpen = true;
       this.previewParentOpen = true;
     }
   }

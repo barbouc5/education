@@ -22,16 +22,19 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
   imports: [SecurityActionDirective, ProjectDeleteActionComponent, StatusBadgeComponent, CommonModule, FormsModule, PageHeaderComponent, UiStateComponent, UiMessageComponent],
   template: `
     <app-page-header [compact]="true" eyebrow="Projets" title="Mes projets de test"
-      subtitle="Gérez vos projets et leurs configurations de test."><div class="project-header-actions"><button type="button" class="primary-button" eduPilotAction="PROJECT_CREATE" [securityProject]="''" (click)="newProject()" [disabled]="saving">Nouveau projet</button></div></app-page-header>
-    <section class="project-metrics" aria-label="Synthèse des projets">
-      <div *ngIf="projectsLoaded"><strong>{{projects.length}}</strong><span>Projets accessibles</span></div>
-      <div *ngIf="projectsLoaded"><strong>{{activeProjects}}</strong><span>Projets actifs</span></div>
-      <div><span>Projet de travail</span><strong>{{workProject?.name || 'Aucun projet sélectionné'}}</strong></div>
+      subtitle="Gérez vos projets et leurs configurations de test." />
+    <section class="project-controls" aria-label="Projet de travail et filtres">
+      <section class="project-metrics" aria-label="Synthèse des projets">
+        <div class="work-project-summary"><span>Projet de travail</span><strong>{{workProject?.name || 'Aucun projet sélectionné'}}</strong></div>
+        <div class="project-count" *ngIf="projectsLoaded"><span>Accessibles</span><strong>{{projects.length}}</strong></div>
+        <div class="project-count" *ngIf="projectsLoaded"><span>Actifs</span><strong>{{activeProjects}}</strong></div>
+      </section>
+      <details class="workflow-disclosure project-filters"><summary><span class="disclosure-title">Filtres avancés</span><span class="disclosure-summary">{{filterSummary}}</span></summary>
+        <div class="disclosure-content ui-filters"><label class="ui-field">Recherche<input type="search" name="projectSearch" [(ngModel)]="search" placeholder="Nom ou description"></label><label class="ui-field">Statut<select name="projectStatus" [(ngModel)]="statusFilter"><option value="all">Tous les projets</option><option value="active">Actifs</option><option value="inactive">Inactifs</option></select></label>
+        <button type="button" class="secondary-button" (click)="resetFilters()">Réinitialiser les filtres</button></div>
+      </details>
+      <div class="project-header-actions"><button type="button" class="primary-button" eduPilotAction="PROJECT_CREATE" [securityProject]="''" (click)="newProject()" [disabled]="saving">Nouveau projet</button></div>
     </section>
-    <details class="workflow-disclosure project-filters"><summary><span class="disclosure-title">Filtres avancés</span><span class="disclosure-summary">{{filterSummary}}</span></summary>
-      <div class="disclosure-content ui-filters"><label class="ui-field">Recherche<input type="search" name="projectSearch" [(ngModel)]="search" placeholder="Nom ou description"></label><label class="ui-field">Statut<select name="projectStatus" [(ngModel)]="statusFilter"><option value="all">Tous les projets</option><option value="active">Actifs</option><option value="inactive">Inactifs</option></select></label>
-      <button type="button" class="secondary-button" (click)="resetFilters()">Réinitialiser les filtres</button></div>
-    </details>
     <app-ui-message tone="danger" *ngIf="message">{{message}}</app-ui-message>
     <section class="project-layout" [class.has-detail]="selectedProject || showProjectForm">
       <section class="project-list" aria-label="Projets accessibles">
@@ -137,8 +140,27 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
     .field-error { color: var(--color-status-danger-text); font-size: 13px; }
     .environment-form small { color: var(--color-text-secondary); font-weight: 400; }
     .project-options { margin-bottom: 16px; }.project-options p { font-size: 13px; color: var(--color-text-secondary); }
-    .project-header-actions { align-self: center; flex: none; }
-    :host{display:grid;gap:12px;min-width:0}.project-metrics{display:flex;gap:12px;flex-wrap:wrap}.project-metrics>div{display:grid;gap:4px;padding:12px 16px;border:1px solid var(--color-border-separator);border-radius:12px;background:var(--color-surface)}.project-metrics>div:last-child{min-width:200px}.project-metrics span,.project-card small{font-size:13px;color:var(--color-text-secondary)}.project-metrics strong{font-size:18px;overflow-wrap:anywhere}.project-list{display:grid;gap:12px;align-content:start}.project-card{display:grid;gap:12px;padding:16px;min-width:0;overflow-wrap:anywhere}.project-card h2,.project-details h2{font-size:18px;margin:0}.project-card p{margin:0}.project-description{color:var(--color-text-secondary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.project-card.is-work-project{border-color:var(--color-accent-indigo)}.project-card.is-inspected{box-shadow:inset 3px 0 var(--color-accent-indigo)}.work-project-badge{justify-self:start}.project-details p,.project-details strong{overflow-wrap:anywhere;min-width:0}.project-details h3{font-size:16px;margin-top:20px}.project-technical{margin:16px 0}
+    .project-controls { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 14px; min-width: 0; }
+    .project-metrics { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; flex: 3 1 260px; min-width: 0; padding: 10px 0; border: 1px solid var(--color-border-separator); border-radius: 12px; background: var(--color-surface); }
+    .project-metrics > div { display: grid; align-content: center; gap: 4px; min-width: 0; padding: 0 12px; }
+    .project-metrics .project-count { text-align: center; border-left: 1px solid var(--color-border-separator); }
+    .project-metrics strong { font-size: 16px; overflow-wrap: anywhere; }
+    .project-filters { flex: 5 1 400px; min-width: 0; }
+    .project-filters > summary { padding: 10px 12px; flex-wrap: wrap; gap: 4px 10px; }
+    .project-filters .disclosure-summary { flex-basis: 100%; order: 3; }
+    .project-filters .disclosure-content { padding: 12px; }
+    .project-filters .ui-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
+    .project-filters input, .project-filters select { min-width: 0; box-sizing: border-box; }
+    .project-filters button { min-width: 0; white-space: normal; }
+    .project-header-actions { flex: none; align-self: start; padding-top: 12px; max-width: 100%; }
+    @media (max-width: 600px) {
+      .project-controls { flex-direction: column; align-items: stretch; gap: 8px; }
+      .project-controls .project-metrics, .project-filters { flex: none; }
+      .project-filters .ui-filters { grid-template-columns: minmax(0, 1fr); }
+      .project-header-actions { padding-top: 0; }
+      .project-header-actions button { max-width: 100%; white-space: normal; }
+    }
+    :host{display:grid;gap:12px;min-width:0}.project-metrics span,.project-card small{font-size:13px;color:var(--color-text-secondary)}.project-list{display:grid;gap:12px;align-content:start}.project-card{display:grid;gap:12px;padding:16px;min-width:0;overflow-wrap:anywhere}.project-card h2,.project-details h2{font-size:18px;margin:0}.project-card p{margin:0}.project-description{color:var(--color-text-secondary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.project-card.is-work-project{border-color:var(--color-accent-indigo)}.project-card.is-inspected{box-shadow:inset 3px 0 var(--color-accent-indigo)}.work-project-badge{justify-self:start}.project-details p,.project-details strong{overflow-wrap:anywhere;min-width:0}.project-details h3{font-size:16px;margin-top:20px}.project-technical{margin:16px 0}
     .admin-panel, .form-panel { padding: 20px; }
     .admin-panel { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; }
     .admin-panel label { flex: 1; min-width: min(280px, 100%); }
@@ -321,11 +343,15 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     this.technicalKeyError = '';
     this.saving = true; this.message = '';
     const generation = this.environmentGeneration;
+    const creating = !this.selectedProject;
     const operation = this.selectedProject
       ? this.api.updateProject(this.selectedProject.id, this.projectDraft)
       : this.api.createProject(this.projectDraft);
     operation.pipe(takeUntil(this.destroy$), finalize(() => this.saving = false)).subscribe({
-      next: (project) => { this.loadProjects(project.id, generation); this.context.refresh(); this.notifications.show('success', 'Projet enregistré.'); },
+      next: (project) => {
+        if (creating && generation === this.environmentGeneration) this.context.selectProject(project);
+        this.loadProjects(project.id, generation); this.context.refresh(); this.notifications.show('success', 'Projet enregistré.');
+      },
       error: (error: HttpErrorResponse) => {
         this.message = this.projectErrorMessage(error);
         if (error.error?.code === 'PROJECT_TECHNICAL_KEY_CONFLICT' && generation === this.environmentGeneration && !this.selectedProject) {

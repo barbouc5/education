@@ -59,6 +59,34 @@ class RobotCatalogPhysicalProofServiceTest {
         verify(writes, never()).recordPhysicalProof(any(), any());
     }
 
+    @Test void refusesChangingProofUsedByAnotherActiveProject() throws Exception {
+        var current = view();
+        when(read.load(project)).thenReturn(new ProjectRobotCatalogAdminView(project, 7, false, current.profile(),
+                List.of(new AdminRobotResource(resource, "common", "Common", "common.robot", "a".repeat(64),
+                        Instant.now(), true, true, true, 0)), List.of()));
+        var report = attestation(7, "a".repeat(64));
+        when(certifications.findCurrent(project, 7)).thenReturn(Optional.of(new CertificationRepository.StoredCertification(
+                "a".repeat(64), report.nonce(), new ObjectMapper().findAndRegisterModules().writeValueAsString(report), report.expiresAt())));
+        when(writes.lockOtherActiveProjectsUsingResource(project, resource)).thenReturn(List.of(UUID.randomUUID()));
+        assertThatThrownBy(() -> service.apply(project, 7)).isInstanceOf(CertificationException.class)
+                .extracting("code").isEqualTo("RESOURCE_SHARED_BY_ACTIVE_CATALOG");
+        verify(writes, never()).recordPhysicalProof(any(), any());
+    }
+
+    @Test void preservesOtherProjectsWhenSharedResourceHashIsUnchanged() throws Exception {
+        var current = view();
+        when(read.load(project)).thenReturn(new ProjectRobotCatalogAdminView(project, 7, false, current.profile(),
+                List.of(new AdminRobotResource(resource, "common", "Common", "common.robot", "b".repeat(64),
+                        Instant.now(), true, true, true, 0)), List.of()));
+        var report = attestation(7, "a".repeat(64));
+        when(certifications.findCurrent(project, 7)).thenReturn(Optional.of(new CertificationRepository.StoredCertification(
+                "a".repeat(64), report.nonce(), new ObjectMapper().findAndRegisterModules().writeValueAsString(report), report.expiresAt())));
+        when(writes.recordPhysicalProof(resource, "b".repeat(64))).thenReturn(true);
+        service.apply(project, 7);
+        verify(writes).recordPhysicalProof(resource, "b".repeat(64));
+        verify(writes, never()).lockOtherActiveProjectsUsingResource(any(), any());
+    }
+
     private ProjectRobotCatalogAdminView view() {
         return new ProjectRobotCatalogAdminView(project, 7, false,
                 new AdminRobotProfile(project, "1.0", "Ouvrir", "Fermer", false, true, 7L, Instant.now(), null),

@@ -72,9 +72,9 @@ function assemblyContext(value: unknown): value is JsonObject {
   return object(value) && nullableString(value.projectId) && index(value.catalogConfigurationVersion) &&
     typeof value.registryVersion === 'string' && typeof value.mappingRulesetVersion === 'string';
 }
-function isRobotPlanStepTrace(value: unknown): value is import('./robot-specification.models').RobotPlanStepTrace {
+function isRobotPlanStepTrace(value: unknown, humanCatalog = false): value is import('./robot-specification.models').RobotPlanStepTrace {
   return object(value) && index(value.businessStepIndex) && index(value.robotStepIndex) &&
-    ['NAVIGATION', 'PAGE_TITLE_VERIFICATION', 'SHELL_VERIFICATION'].includes(value.capabilityType as string) &&
+    (humanCatalog ? value.capabilityType === null && typeof value.ruleId === 'string' && /^HUMAN_V4:[0-9a-f-]{36}$/.test(value.ruleId) : ['NAVIGATION', 'PAGE_TITLE_VERIFICATION', 'SHELL_VERIFICATION'].includes(value.capabilityType as string)) &&
     typeof value.keywordName === 'string' && typeof value.ruleId === 'string' &&
     Array.isArray(value.assertionReferences) && value.assertionReferences.every(assertion);
 }
@@ -83,7 +83,7 @@ export function isAssembled(value: unknown): value is AssembledRobotPlan {
       !object(value.plan) || typeof value.plan.schemaVersion !== 'string' || typeof value.plan.name !== 'string' ||
       !Array.isArray(value.plan.steps) || value.plan.steps.length === 0 ||
       !value.plan.steps.every(step => object(step) && typeof step.keyword === 'string' && strings(step.arguments)) ||
-      !Array.isArray(value.traces) || !value.traces.every(isRobotPlanStepTrace) ||
+      !Array.isArray(value.traces) || !value.traces.every(trace => isRobotPlanStepTrace(trace, value.registryVersion === 'V4_CATALOG_SELECTION_1' && value.mappingRulesetVersion === 'HUMAN_VALIDATED_CATALOG_1')) ||
       !Array.isArray(value.diagnostics) || value.diagnostics.length !== 0 ||
       !Number.isInteger(value.catalogConfigurationVersion) || (value.catalogConfigurationVersion as number) < 1 ||
       typeof value.registryVersion !== 'string' || !value.registryVersion.trim() ||
@@ -167,6 +167,8 @@ export interface CreateDraftFromPreviewRequest {
 }
 
 export interface DraftFromPreviewReceipt {
+  /** UI navigation hint only; confers no authorization. */
+  finalization?: boolean;
   scenarioId: string;
   versionId: string;
   versionNumber: number;
@@ -191,7 +193,7 @@ export interface PreviewEvidence {
 
 /** Authenticated by the backend; the browser checks transport coherence only. */
 export interface DeterministicDesignEvidence {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   id: string;
   projectId: string;
   actor: WorkflowActorIdentity;

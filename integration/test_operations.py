@@ -137,6 +137,18 @@ class OperationsContractTest(unittest.TestCase):
         self.assertIn('CreateAiPreview:$Functional', script)
         self.assertNotIn("@('down'", script)
 
+    def test_multiproject_check_is_explicit_and_reuses_real_preview_contract(self):
+        script = (ROOT / 'integration/EduPilot.ps1').read_text()
+        preview = (ROOT / 'integration/Test-EduPilotDev.ps1').read_text()
+        self.assertIn('[switch]$MultiProject', script)
+        self.assertIn('MULTIPROJECT_REQUIRES_VERIFY_FUNCTIONAL', script)
+        self.assertIn('MULTIPROJECT_CREATE_EXPECTED_201', script)
+        self.assertIn('MULTIPROJECT_ELIGIBILITY_PROJECT_MISMATCH', script)
+        self.assertIn('-ProjectId $created.id -CreateDeterministicPreview -CreateAiPreview', script)
+        self.assertIn('$project = $ProjectId.ToString()', preview)
+        self.assertIn('Assert-ITPreviewContract $preview $project $Route $title', preview)
+        self.assertNotIn('from-deterministic-preview', script)
+
     def test_kustomize_renders_all_three_variants_without_cluster(self):
         executable = os.environ.get('KUSTOMIZE') or shutil.which('kustomize')
         if not executable:

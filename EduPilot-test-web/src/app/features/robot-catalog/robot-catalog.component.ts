@@ -1,3 +1,4 @@
+import { SecurityContextService } from '../../core/services/security-context.service';
 import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
 import { DeleteIconComponent } from '../../shared/ui/delete-icon.component';
 import { UiNotificationService } from '../../shared/ui/ui-notification.service';
@@ -124,9 +125,9 @@ type KeywordDraft = Omit<RobotKeywordAdmin, 'id' | 'normalizedName'> & { id?: st
           <button class="secondary-button" [disabled]="busy" (click)="reload()">Actualiser l’admissibilité V4</button>
           <p class="warning">Une validation logique ne constitue pas une certification physique des ressources.</p>
           <div class="actions"><button class="primary-button" [disabled]="busy" eduPilotAction="CATALOG_MANAGE" [securityProject]="project?.id" (click)="validateCatalog()">Valider le catalogue</button><button class="secondary-button" [disabled]="busy" eduPilotAction="CATALOG_MANAGE" [securityProject]="project?.id" (click)="activateCatalog()">Activer</button><button class="secondary-button" [disabled]="busy || catalog.state !== 'ACTIVE'" eduPilotAction="CATALOG_MANAGE" [securityProject]="project?.id" (click)="deactivateCatalog()">Désactiver</button></div>
-          <section *ngIf="project?.id === localDemoProjectId" class="local-preparation" aria-labelledby="local-preparation-title">
+          <section *ngIf="canPrepareLocal" class="local-preparation" aria-labelledby="local-preparation-title">
             <h3 id="local-preparation-title">Préparation E2E locale</h3>
-            <p>Vérifie la configuration et réutilise une attestation V4 valide. Si une recertification est nécessaire, ce bouton la demande explicitement au Runner pour les ressources courantes. Aucun mot-clé ni fichier n’est modifié.</p>
+            <p>Vérifie la configuration et réutilise une attestation V4 valide. Un catalogue absent est initialisé depuis la définition standard. Si une certification est nécessaire, elle est demandée au Runner pour ce projet. Une configuration existante est conservée.</p>
             <button class="primary-button" [disabled]="busy" eduPilotAction="CATALOG_MANAGE" [securityProject]="project?.id" (click)="prepareLocalCatalog()">{{ busy && localPreparationRunning ? 'Préparation en cours…' : 'Préparer le catalogue local' }}</button>
             <div *ngIf="localPreparation" class="local-result" [attr.data-state]="localPreparation.status" aria-live="polite">
               <p><strong>{{ localPreparation.status === 'READY' ? (localPreparation.alreadyReady ? 'Catalogue déjà prêt' : 'Catalogue prêt') : 'Préparation bloquée' }}</strong>
@@ -183,7 +184,13 @@ export class RobotCatalogComponent {
   resourceFilter = '';
   adminOpen = false;
   selectedKeyword?: RobotKeywordAdmin;
-  readonly localDemoProjectId = '00000000-0000-0000-0000-000000000001';
+  private readonly security = inject(SecurityContextService);
+  get canPrepareLocal(): boolean {
+    const projectId = this.project?.id;
+    const view = projectId ? this.security.states$.value[projectId]?.view : undefined;
+    return !!projectId && view?.projectId === projectId && view.authenticationMode === 'LOCAL'
+      && this.security.can('CATALOG_MANAGE', projectId);
+  }
   private readonly context = inject(ProjectContextService);
   private readonly api = inject(ProjectRobotCatalogService);
   private readonly destroyRef = inject(DestroyRef);
@@ -269,7 +276,7 @@ export class RobotCatalogComponent {
   deactivateCatalog(): void { if (!confirm('Désactiver le catalogue ? La génération et l’exécution seront bloquées.')) return; this.mutate(() => this.api.deactivate(this.id(), this.version())); }
   prepareLocalCatalog(): void {
     const projectId = this.project?.id;
-    if (!projectId || projectId !== this.localDemoProjectId || this.busy) return;
+    if (!projectId || !this.canPrepareLocal || this.busy) return;
     this.busy = true; this.localPreparationRunning = true; this.message = ''; this.localPreparation = undefined;
     this.api.prepareLocalDemo(projectId).pipe(finalize(() => { this.busy = false; this.localPreparationRunning = false; })).subscribe({
       next: (result) => {

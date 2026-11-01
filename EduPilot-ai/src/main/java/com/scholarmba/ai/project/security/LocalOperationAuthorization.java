@@ -72,7 +72,10 @@ public class LocalOperationAuthorization {
             operation = "MANAGE_PROJECT"; permission = CREATE_DRAFT;
         } else if (method.equals("PUT") && (suffix.isEmpty() || suffix.matches("/environments/" + UUID_PATTERN))
                 || method.equals("POST") && suffix.equals("/environments")) operation = "MANAGE_PROJECT";
-        else if (method.equals("POST") && (suffix.equals("/scenarios") || suffix.matches(scenario + "/versions"))) {
+        else if (method.equals("POST") && (suffix.equals("/scenarios") || suffix.equals("/scenario-finalization-drafts") || suffix.matches(scenario + "/versions"))) {
+            operation = "MANAGE_PROJECT"; permission = CREATE_DRAFT;
+        } else if (method.equals("POST") && (suffix.matches(version + "/derive") || suffix.matches(version + "/finalization/(?:proposals|preview-proposals|accept|compile)"))
+                || method.equals("PUT") && (suffix.matches(version + "/structured-edit") || suffix.matches(version + "/finalization"))) {
             operation = "MANAGE_PROJECT"; permission = CREATE_DRAFT;
         } else if (method.equals("DELETE") && (suffix.matches(scenario) || suffix.matches(version))
                 || Set.of("GET", "HEAD").contains(method) && suffix.equals("/deletion-eligibility")

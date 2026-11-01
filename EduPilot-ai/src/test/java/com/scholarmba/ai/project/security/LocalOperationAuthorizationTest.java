@@ -71,4 +71,23 @@ class LocalOperationAuthorizationTest {
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentAsString()).doesNotContain("server-only");
     }
+    @Test void structuredVersionWritesRequireExplicitProjectRightsAndLocalOperation() {
+        for (String suffix:new String[]{"/derive","/structured-edit","/finalization","/finalization/proposals","/finalization/preview-proposals","/finalization/accept","/finalization/compile"}) {
+            String method=suffix.equals("/structured-edit") || suffix.equals("/finalization")?"PUT":"POST";
+            var request=new MockHttpServletRequest(method,"/api/test-projects/"+PROJECT+"/scenarios/"+SCENARIO+"/versions/"+SCENARIO+suffix);
+            assertThat(gate(env()).authorize(request)).isTrue();
+            var denied=env(); denied.setProperty("edupilot.security.local-mock.permissions","PROJECT_ACCESS");
+            assertThatThrownBy(()->gate(denied).authorize(request)).isInstanceOf(PreviewException.class);
+            var disabled=env(); disabled.setProperty("edupilot.security.local-operations","DELETE_DRAFT");
+            assertThat(gate(disabled).authorize(request)).isFalse();
+        }
+    }
+
+    @Test void incompleteDraftCreationStillRequiresProjectCreationRights() {
+        var request=new MockHttpServletRequest("POST","/api/test-projects/"+PROJECT+"/scenario-finalization-drafts");
+        assertThat(gate(env()).authorize(request)).isTrue();
+        var denied=env();denied.setProperty("edupilot.security.local-mock.permissions","PROJECT_ACCESS");
+        assertThatThrownBy(()->gate(denied).authorize(request)).isInstanceOf(PreviewException.class);
+    }
+
 }

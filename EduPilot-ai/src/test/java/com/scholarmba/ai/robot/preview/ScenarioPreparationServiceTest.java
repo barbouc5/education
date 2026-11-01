@@ -174,7 +174,7 @@ class ScenarioPreparationServiceTest {
         var approval = persistedApproval();
         var first = sources.prepare(PROJECT, scenarioId, versionId, approval.id(), hash);
         var source = new RobotFileGenerator(new RobotPlanValidator()).generate(ASSEMBLY.plan(), CATALOG).robotSource();
-        when(repository.preparation(PROJECT, versionId)).thenReturn(Optional.of(new PreparationRow(first, CODEC.hash(first))));
+        when(repository.preparation(PROJECT, versionId, hash)).thenReturn(Optional.of(new PreparationRow(first, CODEC.hash(first))));
         when(scenarios.findVersionById(PROJECT, versionId)).thenReturn(Optional.of(new StoredRobotScenarioVersion(
                 version.id(), version.scenarioId(), version.projectId(), version.versionNumber(), version.businessDescription(),
                 version.robotPlanJson(), source, first.sourceSha256(), version.catalogConfigurationVersion(),

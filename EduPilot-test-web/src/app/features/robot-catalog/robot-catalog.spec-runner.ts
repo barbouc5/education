@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { SecurityContextService } from '../../core/services/security-context.service';
 import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
@@ -73,6 +74,9 @@ async function harness(design: Partial<RobotCatalogEligibility> | 'network' = {}
     { provide: ProjectRobotCatalogService, useValue: api }, { provide: ProjectContextService, useValue: context },
     { provide: DeletionService, useValue: deletion }
   ] });
+  const security = TestBed.inject(SecurityContextService);
+  security.states$.next(Object.fromEntries([project, otherProject].map(p => [p.id, { loading: false,
+    view: { projectId: p.id, authenticationMode: 'LOCAL', userId: 'fixture', roles: [], permissions: [], actions: ['CATALOG_MANAGE'], canCreateProject: false } }])));
   const fixture = TestBed.createComponent(RobotCatalogComponent);
   fixture.detectChanges(); await settle(fixture);
   return { backend, context, fixture, deletionReads: () => deletionReads, deletionWrites: () => deletionWrites, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement };
@@ -135,6 +139,37 @@ test('un changement de projet annule la lecture précédente et efface son admis
   await settle(h.fixture);
   equal(h.component.generationState, 'NON_EXECUTABLE', 'projet B bloqué');
   readOnly(h); h.fixture.destroy();
+});
+
+test('préparation multiprojet cible uniquement le projet sélectionné avec autorisation locale', async () => {
+  const h = await harness(); respondReads(h); h.backend.respond(3, eligible); await settle(h.fixture);
+  h.context.project$.next(otherProject); await settle(h.fixture);
+  respondReads(h, 4, otherProject); h.backend.respond(7, { ...eligible, projectId: otherProject.id }); await settle(h.fixture);
+  assert(h.component.canPrepareLocal, 'réparation locale disponible sur le nouveau projet');
+  h.component.prepareLocalCatalog();
+  equal(h.backend.pending[8].request.url, `/api/test-projects/${otherProject.id}/robot-catalog/prepare-local`, 'projet B uniquement');
+  equal(h.backend.pending[8].request.method, 'POST', 'action explicite');
+  h.fixture.destroy();
+});
+
+test('préparation locale masquée en mode partagé et sans permission', async () => {
+  const h = await harness(); respondReads(h); h.backend.respond(3, eligible); await settle(h.fixture);
+  const security = TestBed.inject(SecurityContextService);
+  const local = security.states$.value[project.id].view!;
+  security.states$.next({ [project.id]: { loading: false, view: { ...local, authenticationMode: 'SHARED' } } });
+  h.fixture.detectChanges();
+  assert(!h.element.querySelector('.local-preparation'), 'mode partagé sans action locale');
+  h.component.prepareLocalCatalog();
+  equal(h.backend.pending.filter(p => p.request.method === 'POST').length, 0, 'aucun appel en mode partagé');
+  security.states$.next({ [project.id]: { loading: false, view: local } });
+  security.can = () => false;
+  h.fixture.detectChanges();
+  assert(!h.component.canPrepareLocal, 'permission absente refusée');
+  h.component.prepareLocalCatalog();
+  equal(h.backend.pending.filter(p => p.request.method === 'POST').length, 0, 'aucun appel sans permission');
+  security.states$.next({}); h.fixture.detectChanges();
+  assert(!h.component.canPrepareLocal, 'contexte absent refusé');
+  h.fixture.destroy();
 });
 
 for (const code of ['RUNNER_UNAVAILABLE', 'RUNNER_TIMEOUT', 'RUNNER_HTTP_5XX', 'ATTESTATION_INVALID']) {

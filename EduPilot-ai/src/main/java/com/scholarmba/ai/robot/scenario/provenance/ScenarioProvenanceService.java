@@ -77,6 +77,9 @@ public class ScenarioProvenanceService {
             throw error(404, "SCENARIO_VERSION_NOT_FOUND");
         if (!scenarios.hasDeterministicProvenance(project, versionId))
             return new Receipt(project, scenarioId, versionId, Kind.HISTORICAL, null, null);
+        if (version.publicationStatus() == com.scholarmba.ai.robot.scenario.persistence.RobotScenarioVersionPublicationStatus.DRAFT
+                && preparation.hasUncompiledWork(project, versionId))
+            return new Receipt(project, scenarioId, versionId, Kind.HISTORICAL, null, null);
 
         try {
             var p = preparation.provenance(project, versionId).orElseThrow(ScenarioProvenanceService::integrity);
@@ -123,7 +126,7 @@ public class ScenarioProvenanceService {
                 || !evidence.mapping().registryVersion().equals(evidence.registryVersion())
                 || !evidence.mapping().mappingRulesetVersion().equals(evidence.mappingRulesetVersion()))
             throw integrity();
-        return new Receipt(project, scenarioId, versionId, Kind.DETERMINISTIC, assembly, "DETERMINISTIC");
+        return new Receipt(project, scenarioId, versionId, Kind.DETERMINISTIC, assembly, evidence.schemaVersion() == 3 ? "HUMAN_STRUCTURED" : "DETERMINISTIC");
     }
 
     private static StoredPreview storedPreview(PreparationContracts.Provenance p) {

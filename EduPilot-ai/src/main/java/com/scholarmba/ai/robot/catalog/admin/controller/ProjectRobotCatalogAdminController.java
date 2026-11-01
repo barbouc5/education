@@ -46,12 +46,23 @@ public class ProjectRobotCatalogAdminController {
     private final RobotCatalogCertificationService certificationService;
     private final RobotCatalogPhysicalProofService physicalProofService;
     private final ProjectRobotCatalogService generationCatalog;
+    private final com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning;
 
     public ProjectRobotCatalogAdminController(ProjectRobotCatalogAdminReadService readService,
                                               ProjectRobotCatalogValidationService validationService,
                                               ProjectRobotCatalogAdminService adminService, RobotCatalogCertificationService certificationService,
                                               RobotCatalogPhysicalProofService physicalProofService,
                                               ProjectRobotCatalogService generationCatalog) {
+        this(readService, validationService, adminService, certificationService, physicalProofService, generationCatalog, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ProjectRobotCatalogAdminController(ProjectRobotCatalogAdminReadService readService,
+            ProjectRobotCatalogValidationService validationService, ProjectRobotCatalogAdminService adminService,
+            RobotCatalogCertificationService certificationService, RobotCatalogPhysicalProofService physicalProofService,
+            ProjectRobotCatalogService generationCatalog,
+            com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning) {
+        this.provisioning = provisioning;
         this.readService = readService;
         this.validationService = validationService;
         this.adminService = adminService;
@@ -80,8 +91,10 @@ public class ProjectRobotCatalogAdminController {
         } catch (ProjectRobotCatalogUnavailableException unavailable) {
             String status = unavailable.catalogEligibilityStatus() == null
                     ? "CATALOG_CONFIGURATION_INVALID" : unavailable.catalogEligibilityStatus();
+            String diagnostic = provisioning == null ? "" : provisioning.diagnostic(projectId)
+                    .map(value -> " (" + value + ")").orElse("");
             return ResponseEntity.status(HttpStatus.CONFLICT).body(new CatalogEligibilityResponse(projectId,
-                    unavailable.configurationVersion(), false, status, unavailable.getMessage()));
+                    unavailable.configurationVersion(), false, status, unavailable.getMessage() + diagnostic));
         }
     }
 

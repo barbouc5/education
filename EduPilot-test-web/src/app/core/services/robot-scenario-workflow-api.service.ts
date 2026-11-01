@@ -1,3 +1,5 @@
+import { RobotPlan } from '../models/robot-scenario.models';
+import { DraftFromPreviewReceipt } from '../models/robot-scenario-workflow.models';
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, map } from 'rxjs';
@@ -19,6 +21,38 @@ import {
 @Injectable({ providedIn: 'root' })
 export class RobotScenarioWorkflowApiService {
   constructor(private readonly http: HttpClient) {}
+
+  getStructuredVersion(project: string, scenario: string, version: string): Observable<StructuredVersionView> {
+    return this.http.get<StructuredVersionView>(`${workflowVersionUrl(project, scenario, version)}/structured-edit`).pipe(workflowHttpErrors());
+  }
+  deriveVersion(project: string, scenario: string, version: string, command: StructuredVersionCommand): Observable<DraftFromPreviewReceipt> {
+    return this.http.post<DraftFromPreviewReceipt>(`${workflowVersionUrl(project, scenario, version)}/derive`, command).pipe(workflowHttpErrors());
+  }
+  saveStructuredVersion(project: string, scenario: string, version: string, command: StructuredVersionCommand): Observable<StructuredVersionView> {
+    return this.http.put<StructuredVersionView>(`${workflowVersionUrl(project, scenario, version)}/structured-edit`, command).pipe(workflowHttpErrors());
+  }
+
+  createFinalizationDraft(project: string, command: {id: string; name: string; description: string; steps?: {id: string; description: string; keywordName: string | null; arguments: string[]}[]}): Observable<DraftFromPreviewReceipt> {
+    return this.http.post<DraftFromPreviewReceipt>(`${workflowProjectUrl(project)}/scenario-finalization-drafts`, command).pipe(workflowHttpErrors());
+  }
+  getFinalization(project: string, scenario: string, version: string): Observable<FinalizationView> {
+    return this.http.get<FinalizationView>(`${workflowVersionUrl(project, scenario, version)}/finalization`).pipe(workflowHttpErrors());
+  }
+  saveFinalization(project: string, scenario: string, version: string, revision: number, editToken: string, document: FinalizationDocument): Observable<FinalizationView> {
+    return this.http.put<FinalizationView>(`${workflowVersionUrl(project, scenario, version)}/finalization`, {revision, editToken, document}).pipe(workflowHttpErrors());
+  }
+  proposeFinalization(project: string, scenario: string, version: string, revision: number, editToken: string, mode: 'ALL' | 'MISSING'): Observable<FinalizationProposal> {
+    return this.http.post<FinalizationProposal>(`${workflowVersionUrl(project, scenario, version)}/finalization/proposals`, {revision, editToken, mode}).pipe(workflowHttpErrors());
+  }
+  importFinalizationPreview(project: string, scenario: string, version: string, revision: number, editToken: string, description: string, steps: FinalizationSeed[]): Observable<FinalizationProposal> {
+    return this.http.post<FinalizationProposal>(`${workflowVersionUrl(project, scenario, version)}/finalization/preview-proposals`, {revision, editToken, description, steps}).pipe(workflowHttpErrors());
+  }
+  acceptFinalization(project: string, scenario: string, version: string, revision: number, editToken: string, proposalId: string): Observable<FinalizationView> {
+    return this.http.post<FinalizationView>(`${workflowVersionUrl(project, scenario, version)}/finalization/accept`, {revision, editToken, proposalId}).pipe(workflowHttpErrors());
+  }
+  compileFinalization(project: string, scenario: string, version: string, revision: number, editToken: string): Observable<FinalizationView> {
+    return this.http.post<FinalizationView>(`${workflowVersionUrl(project, scenario, version)}/finalization/compile`, {revision, editToken}).pipe(workflowHttpErrors());
+  }
 
   listScenarios(projectId: string): Observable<PersistedRobotScenario[]> {
     return this.http.get<PersistedRobotScenario[]>(`${workflowProjectUrl(projectId)}/scenarios`).pipe(workflowHttpErrors());
@@ -83,3 +117,23 @@ export class RobotScenarioWorkflowApiService {
       .pipe(workflowHttpErrors());
   }
 }
+
+export interface StructuredVersionCommand { editToken: string; idempotencyKey: string; plan?: RobotPlan; }
+export interface StructuredVersionView {
+  projectId: string; scenarioId: string; versionId: string; versionNumber: number; status: string;
+  plan: RobotPlan; businessDescription: string; editToken: string; sourceVersionId: string | null; origin: string;
+}
+
+export interface FinalizationStep {
+  id: string; description: string; keywordId: string | null; arguments: string[];
+  origin: string; state: 'UNRESOLVED' | 'VALIDATED' | 'REVALIDATION_REQUIRED';
+}
+export interface FinalizationDocument { name: string; description: string; steps: FinalizationStep[]; }
+export interface FinalizationView {
+  projectId: string; scenarioId: string; versionId: string; revision: number;
+  document: FinalizationDocument; compiled: boolean; editToken: string;
+  pendingProposal?: FinalizationProposal | null;
+  catalog: { projectId: string; configurationVersion: number; keywords: import('../models/robot-catalog.models').RobotKeywordAdmin[] };
+}
+export interface FinalizationSeed { id: string; description: string; keywordName: string | null; arguments: string[]; }
+export interface FinalizationProposal { id: string; revision: number; document: FinalizationDocument; mappingStatus: string; questions: string[]; }

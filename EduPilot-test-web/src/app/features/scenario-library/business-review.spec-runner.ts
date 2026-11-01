@@ -323,6 +323,36 @@ for (const anomaly of ['version', 'project', 'snapshot', 'certification', 'mixed
   });
 }
 
+
+function humanReview(): ScenarioBusinessReview {
+  const result=logicalReview(), e=result.deterministicProvenance!;
+  e.schemaVersion=3;e.structuredSteps=[];e.logicalCatalog=undefined;
+  e.registryVersion='V4_CATALOG_SELECTION_1';e.mappingRulesetVersion='HUMAN_VALIDATED_CATALOG_1';
+  e.mapping={...e.mapping,registryVersion:e.registryVersion,mappingRulesetVersion:e.mappingRulesetVersion};
+  assert(e.assembly.status==='ASSEMBLED','assemblage de fixture');
+  e.assembly={...e.assembly,registryVersion:e.registryVersion,mappingRulesetVersion:e.mappingRulesetVersion,
+    traces:e.assembly.traces.map(t=>({...t,capabilityType:null,ruleId:'HUMAN_V4:00000000-0000-0000-0000-000000003001'}))};
+  e.certificationAttestationHash='a'.repeat(64);e.certificationManifestHash='b'.repeat(64);
+  e.certificationVerifiedAt='2026-01-01T00:00:00Z';e.certificationExpiresAt='2026-01-02T00:00:00Z';
+  return result;
+}
+test('revue humaine schéma 3 conserve le contrôle explicite métier après compilation V4', async () => {
+  const h=await screen();assert(h.child?.session,'session');h.child.session.load();h.backend.respond(humanReview());await tick(h.fixture);
+  assert(h.child.session.review,'preuve humaine admissible à la revue');
+  assert(h.text().includes('Associations humaines au catalogue V4'),'provenance humaine explicite');
+  assert(!h.child.session.validation && !h.child.session.preparation,'aucune preuve métier copiée');
+});
+for(const anomaly of ['attestation','registry','logical-snapshot','trace','structured-capability']) test(`refuse preuve humaine incohérente : ${anomaly}`,async()=>{
+  const h=await screen();assert(h.child?.session,'session');const body=humanReview(),e=body.deterministicProvenance!;
+  if(anomaly==='attestation')e.certificationAttestationHash=null;
+  if(anomaly==='registry')e.registryVersion='registry';
+  if(anomaly==='logical-snapshot')e.logicalCatalog=logicalReview().deterministicProvenance!.logicalCatalog;
+  if(anomaly==='trace')e.assembly.traces[0].capabilityType='NAVIGATION';
+  if(anomaly==='structured-capability')e.structuredSteps=[{capability:'NAVIGATION',parameters:{route:'/eleves'}}];
+  h.child.session.load();h.backend.respond(body);await tick(h.fixture);
+  assert(!h.child.session.review && !h.child.session.canValidate,'preuve incohérente refusée');
+});
+
 function persistedAudits(receipts = [validation('persisted-key')], source: SourcePreparationReceipt | null = null) {
   return { projectId: 'p', scenarioId: 's', versionId: 'v', businessValidations: receipts, sourcePreparation: source };
 }

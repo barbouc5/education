@@ -68,6 +68,14 @@ public class LocalDemoCatalogPreparationService {
             throw new IllegalArgumentException("LOCAL_DEMO_PROJECT_ONLY");
         }
 
+        return prepareConfiguredProject(projectId);
+    }
+
+    /** Same V4 workflow for independently configured projects; caller enforces project authorization. */
+    public synchronized LocalCatalogPreparationResponse prepareConfiguredProject(UUID projectId) {
+        Set<String> activeProfiles = Set.of(environment.getActiveProfiles());
+        if (!activeProfiles.contains("local") || !LOCAL_PROFILES.containsAll(activeProfiles))
+            throw new IllegalStateException("LOCAL_CATALOG_PREPARATION_DISABLED");
         ProjectRobotCatalogAdminView view = read.load(projectId);
         var logical = validation.validate(projectId);
         List<LocalCatalogPreparationResponse.Step> steps = new ArrayList<>();

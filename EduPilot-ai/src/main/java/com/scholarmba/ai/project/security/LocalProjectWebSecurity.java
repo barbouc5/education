@@ -90,9 +90,11 @@ public class LocalProjectWebSecurity implements WebMvcConfigurer {
         if (path.endsWith("/executions") || path.endsWith("/replay") || path.endsWith("/refresh"))
             return EduPilotSecurityContext.Action.TEST_EXECUTE;
         if (path.endsWith("/archive")) return EduPilotSecurityContext.Action.SCENARIO_ARCHIVE;
+        if (path.endsWith("/scenario-finalization-drafts")) return EduPilotSecurityContext.Action.SCENARIO_CREATE;
         if (path.contains("/scenarios")) {
             if (method.equals("DELETE")) return EduPilotSecurityContext.Action.SCENARIO_DELETE;
-            if (path.endsWith("/versions")) return EduPilotSecurityContext.Action.SCENARIO_UPDATE;
+            if (path.contains("/finalization")) return EduPilotSecurityContext.Action.SCENARIO_UPDATE;
+            if (path.endsWith("/versions") || path.endsWith("/derive") || path.endsWith("/structured-edit")) return EduPilotSecurityContext.Action.SCENARIO_UPDATE;
             if (method.equals("POST")) return EduPilotSecurityContext.Action.SCENARIO_CREATE;
         }
         if (path.endsWith("/previews") || path.endsWith("/deterministic-previews") || path.endsWith("/analyze"))

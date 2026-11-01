@@ -21,6 +21,9 @@ public class ScenarioPreparationRepository {
                 (rs,n) -> rs.getObject(1, UUID.class), project, scenario, version).isEmpty())
             throw new com.scholarmba.ai.robot.preview.PreviewException(404, "SCENARIO_VERSION_NOT_FOUND");
     }
+    public boolean hasUncompiledWork(UUID project, UUID version) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM edupilot_test.test_robot_finalization_work WHERE project_id=? AND version_id=? AND (compiled_revision IS NULL OR compiled_revision<>revision))", Boolean.class, project, version));
+    }
     public Optional<Provenance> provenance(UUID project, UUID version) {
         return jdbc.query("""
                 SELECT p.*, v.scenario_id AS consumed_scenario_id, v.version_id AS consumed_version_id,
@@ -57,10 +60,21 @@ public class ScenarioPreparationRepository {
                 v.idempotencyKey(), v.requestHash(), v.validatedAt().atOffset(ZoneOffset.UTC), integrityHash);
     }
     public Optional<PreparationRow> preparation(UUID project, UUID version) {
-        return jdbc.query("SELECT * FROM edupilot_test.test_robot_source_preparation WHERE project_id = ? AND version_id = ? FOR SHARE",
+        return preparation(project, version, null);
+    }
+    /** A new content revision never reuses the preparation of an earlier revision. */
+    public Optional<PreparationRow> preparation(UUID project, UUID version, String contentHash) {
+        return jdbc.query("""
+                SELECT p.* FROM edupilot_test.test_robot_source_preparation p
+                JOIN edupilot_test.test_robot_scenario_version v ON v.id=p.version_id AND v.project_id=p.project_id
+                WHERE p.project_id = ? AND p.version_id = ?
+                  AND ((CAST(? AS text) IS NOT NULL AND p.content_hash=?)
+                    OR (CAST(? AS text) IS NULL AND p.source_sha256=v.robot_source_sha256))
+                ORDER BY p.prepared_at DESC, p.content_hash LIMIT 1 FOR SHARE OF p
+                """,
                 (rs,n) -> new PreparationRow(new SourcePreparation(uuid(rs,"project_id"), uuid(rs,"scenario_id"), uuid(rs,"version_id"), uuid(rs,"validation_id"),
                 rs.getString("content_hash"), actor(rs), rs.getString("request_hash"), rs.getString("source_sha256"), rs.getLong("source_bytes"),
-                rs.getString("generator_version"), rs.getString("certification_hash"), rs.getTimestamp("prepared_at").toInstant()), rs.getString("integrity_hash")), project, version)
+                rs.getString("generator_version"), rs.getString("certification_hash"), rs.getTimestamp("prepared_at").toInstant()), rs.getString("integrity_hash")), project, version, contentHash, contentHash, contentHash)
                 .stream().findFirst();
     }
     public void attachSource(UUID project, UUID version, String source, String hash) {

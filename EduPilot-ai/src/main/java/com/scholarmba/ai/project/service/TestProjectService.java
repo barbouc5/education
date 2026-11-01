@@ -30,15 +30,23 @@ public class TestProjectService {
     private final TestEnvironmentRepository environments;
     private final EnvironmentUrlValidator urlValidator;
     private final LocalProjectPermissionService permissions;
+    private final com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning;
 
     public TestProjectService(TestProjectRepository projects, TestEnvironmentRepository environments,
                               EnvironmentUrlValidator urlValidator) {
         this(projects, environments, urlValidator, null);
     }
 
-    @Autowired
     public TestProjectService(TestProjectRepository projects, TestEnvironmentRepository environments,
                               EnvironmentUrlValidator urlValidator, LocalProjectPermissionService permissions) {
+        this(projects, environments, urlValidator, permissions, null);
+    }
+
+    @Autowired
+    public TestProjectService(TestProjectRepository projects, TestEnvironmentRepository environments,
+                              EnvironmentUrlValidator urlValidator, LocalProjectPermissionService permissions,
+                              com.scholarmba.ai.robot.catalog.admin.service.StandardRobotCatalogProvisioning provisioning) {
+        this.provisioning = provisioning;
         this.permissions = permissions;
         this.projects = projects;
         this.environments = environments;
@@ -73,6 +81,10 @@ public class TestProjectService {
             throw new ProjectConflictException("Identifiant technique déjà utilisé");
         }
         if (permissions != null) permissions.created(created.id()); // same transaction; failure rolls back insertion
+        if (provisioning != null) {
+            provisioning.initializeIfAbsent(created.id()); // atomic configuration; physical I/O runs after commit
+            return projects.findById(created.id()).orElseThrow(ProjectNotFoundException::new);
+        }
         return created;
     }
 

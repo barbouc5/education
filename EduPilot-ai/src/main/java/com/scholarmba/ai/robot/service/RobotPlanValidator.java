@@ -20,6 +20,8 @@ public class RobotPlanValidator {
     private static final Pattern SAFE_NAME_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’«»“”()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern SAFE_ARGUMENT_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
 
+    private static final Pattern SAFE_TEXT_ARGUMENT = Pattern.compile("[\\p{L}\\p{N} .,'’()\\-/:!?|]+", Pattern.UNICODE_CHARACTER_CLASS);
+
     public void validate(RobotPlan plan, ProjectRobotCatalogSnapshot catalog) {
         if (plan == null) {
             throw new InvalidRobotPlanException("Le plan Robot est obligatoire");
@@ -58,7 +60,8 @@ public class RobotPlanValidator {
 
     private void validateArgument(String value, RobotArgumentDefinition definition) {
         int maximumLength = Math.min(definition.maxLength(), MAX_ARGUMENT_LENGTH);
-        validateSafeText(value, maximumLength, "L'argument " + definition.name(), SAFE_ARGUMENT_TEXT);
+        validateSafeText(value, maximumLength, "L'argument " + definition.name(),
+                "TEXT".equals(definition.type()) ? SAFE_TEXT_ARGUMENT : SAFE_ARGUMENT_TEXT);
 
         if ("ROUTE".equals(definition.type()) && !definition.allowedValues().contains(value)) {
             throw new InvalidRobotPlanException("Route EduPilot non autorisee : " + value);

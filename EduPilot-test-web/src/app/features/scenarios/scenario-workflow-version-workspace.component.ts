@@ -1,3 +1,5 @@
+import { StructuredVersionEditorComponent } from './structured-version-editor.component';
+import { DraftFromPreviewReceipt } from '../../core/models/robot-scenario-workflow.models';
 import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
@@ -24,7 +26,7 @@ type VersionWorkspaceView = { kind: 'loading' } | { kind: 'error'; message: stri
 
 @Component({
   selector: 'app-scenario-workflow-version-workspace', standalone: true,
-  imports: [CommonModule, FrenchDatePipe, BusinessReviewComponent, ScenarioPublicationComponent, VersionExecutionPanelComponent, VersionLifecycleComponent],
+  imports: [StructuredVersionEditorComponent, CommonModule, FrenchDatePipe, BusinessReviewComponent, ScenarioPublicationComponent, VersionExecutionPanelComponent, VersionLifecycleComponent],
   providers: [ScenarioVersionMutationGate],
   template: `
     <section class="version-workspace" aria-label="Workflow de la version">
@@ -34,6 +36,9 @@ type VersionWorkspaceView = { kind: 'loading' } | { kind: 'error'; message: stri
       <p *ngIf="view.kind === 'error'" role="alert" class="error">{{ view.message }}</p>
 
       <ng-container *ngIf="view.kind === 'ready'">
+        <app-structured-version-editor *ngIf="view.scenario.status === 'ACTIVE'"
+          [projectId]="projectId" [scenarioId]="scenarioId" [versionId]="versionId" [status]="view.version.publicationStatus"
+          [autoOpen]="activeAction === 'EDIT'" (versionCreated)="versionCreated.emit($event)" (saved)="reloadAfterEdit()" />
         <app-version-lifecycle [version]="view.version" [provenance]="view.provenance"
           [audits]="lifecycleAudits" [operation]="lifecycleOperation" [loading]="lifecycleLoading" [error]="lifecycleError"
           (sectionRequested)="navigateToStep($event)" (refreshRequested)="refreshLifecycle()" />
@@ -45,7 +50,7 @@ type VersionWorkspaceView = { kind: 'loading' } | { kind: 'error'; message: stri
               <div><dt>Identifiant de version</dt><dd>{{ view.version.id }}</dd></div><div><dt>État du scénario</dt><dd>{{ view.scenario.status }}</dd></div>
               <div><dt>Créée</dt><dd>{{ view.version.createdAt | frenchDate }}</dd></div><div><dt>Publication</dt><dd>{{ view.version.publishedAt ? (view.version.publishedAt | frenchDate) : 'Non publiée' }}</dd></div>
               <div><dt>Suite Robot publiée</dt><dd>{{ view.version.publishedSuiteReference || 'Aucune' }}</dd></div><div><dt>SHA-256 source</dt><dd>{{ view.version.robotSourceSha256 || 'Indisponible' }}</dd></div>
-              <div><dt>Provenance serveur</dt><dd>{{ view.provenance.kind === 'DETERMINISTIC' ? 'D6 déterministe vérifiée' : 'Historique' }}</dd></div>
+              <div><dt>Provenance serveur</dt><dd>{{ view.provenance.generationMode === 'HUMAN_STRUCTURED' ? 'Association humaine V4, compilation déterministe signée' : view.provenance.kind === 'DETERMINISTIC' ? 'D6 déterministe vérifiée' : 'Historique / document de travail non compilé' }}</dd></div>
               <div><dt>Catalogue</dt><dd>V{{ view.version.catalogConfigurationVersion }}</dd></div>
             </dl>
             <p>Cette lecture confirme la provenance persistée; elle ne certifie pas l’éligibilité V4 actuelle d’un catalogue.</p>
@@ -132,6 +137,9 @@ export class ScenarioWorkflowVersionWorkspaceComponent implements OnChanges, OnD
   @Input() activeAction?: ScenarioWorkflowAction;
   @Output() versionRead = new EventEmitter<PersistedRobotScenarioVersion>();
 
+  @Output() versionCreated = new EventEmitter<DraftFromPreviewReceipt>();
+  reloadAfterEdit(): void { this.load(); }
+
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly api = inject(RobotScenarioWorkflowApiService);
   private readonly destroy$ = new Subject<void>();
@@ -203,7 +211,7 @@ export class ScenarioWorkflowVersionWorkspaceComponent implements OnChanges, OnD
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['projectId'] || changes['scenarioId'] || changes['versionId']) this.load();
-    if (changes['activeAction'] && this.activeAction) {
+    if (changes['activeAction'] && this.activeAction && this.activeAction !== 'EDIT') {
       const section = this.activeAction === 'VALIDATION' ? 'audits'
         : this.activeAction === 'PUBLICATION' ? 'publication' : 'execution';
       this.sectionOpen = { ...this.sectionOpen, [section]: true };

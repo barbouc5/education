@@ -168,6 +168,8 @@ public class DeletionService {
             blockers.add("Une opération de publication durable doit être conservée.");
         if (!"DRAFT".equals(version.get("publication_status"))) blockers.add("Une version publiée doit être conservée.");
         if (count("test_robot_execution", "project_id=? AND scenario_version_id=?", project, id) > 0) blockers.add("Des exécutions et rapports doivent être conservés.");
+        if (count("test_robot_structured_edit", "project_id=? AND (version_id=? OR source_version_id=?)", project, id, id) > 0)
+            blockers.add("Les révisions structurées et leur provenance doivent être conservées.");
         // A preview/provenance pair is disposable only when it belongs exclusively to this version.
         long inconsistent = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM edupilot_test.test_robot_scenario_provenance r
