@@ -50,7 +50,7 @@ class RobotScenarioControllerTest {
         java.time.Instant now = java.time.Instant.now();
         when(projectService.resolveContext(any(), any(), org.mockito.ArgumentMatchers.eq(true)))
                 .thenReturn(new TestProjectService.ProjectEnvironmentContext(
-                        new TestProject(PROJECT_ID, "edupilot", "EduPilot", null, "WEB", true, true, 1, now, now),
+                        new TestProject(PROJECT_ID, "edupilot", "EduPilot", null, "WEB", true, true, 1, 1, now, now),
                         new TestEnvironment(environmentId, PROJECT_ID, "LOCAL", "Local",
                                 "http://localhost:4200", "http://web", true, now, now)
                 ));

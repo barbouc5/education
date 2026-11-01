@@ -1,6 +1,7 @@
 package com.scholarmba.ai.robot.specification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -102,7 +103,9 @@ public class TestSpecificationAnalysisService {
         String raw = ollama.generateJson(understandingPrompts.build(request.trim(), knowledge));
         String normalized = normalizeJson(raw);
         try {
-            JsonNode tree = json.readTree(normalized);
+            JsonNode tree = json.reader()
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(normalized);
             if (tree == null || !tree.isObject()) throw new IllegalArgumentException("Réponse JSON racine invalide");
             // Legacy model output is accepted structurally, but its Robot candidates are never trusted.
             BusinessTestUnderstanding understanding = promoteStepAssertions(json.treeToValue(

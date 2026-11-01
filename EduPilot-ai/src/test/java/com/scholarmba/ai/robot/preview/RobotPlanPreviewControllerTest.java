@@ -48,4 +48,26 @@ class RobotPlanPreviewControllerTest {
         mvc.perform(post(url("/scenarios/from-preview")).header(AdminMutationFilter.HEADER, "test-token").contentType("application/json").content(draft()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.publicationStatus").value("DRAFT")); verifyNoInteractions(analysis, previews);
     }
+    @Test void modelTimeoutReturnsUnavailableWithoutPersistingPreviewOrDraft() throws Exception {
+        when(analysis.analyzeWithEvidence(eq(PROJECT), anyString())).thenThrow(
+                new com.scholarmba.ai.robot.exception.OllamaUnavailableException(
+                        com.scholarmba.ai.robot.exception.OllamaUnavailableException.Category.TIMEOUT, "timeout", new java.net.SocketTimeoutException()));
+        mvc.perform(post(url("/test-specifications/previews")).header(AdminMutationFilter.HEADER, "test-token")
+                .contentType("application/json").content("{\"businessRequest\":\"Ouvrir les eleves\"}"))
+                .andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("AI_SERVICE_UNAVAILABLE"));
+        verify(previews).authorize(PROJECT);
+        verify(previews, never()).store(any(), any());
+        verifyNoInteractions(drafts);
+    }
+    @Test void invalidModelResponseReturnsInvalidWithoutPersistingPreviewOrDraft() throws Exception {
+        when(analysis.analyzeWithEvidence(eq(PROJECT), anyString())).thenThrow(
+                new com.scholarmba.ai.robot.exception.MalformedOllamaResponseException("invalid"));
+        mvc.perform(post(url("/test-specifications/previews")).header(AdminMutationFilter.HEADER, "test-token")
+                .contentType("application/json").content("{\"businessRequest\":\"Ouvrir les eleves\"}"))
+                .andExpect(status().isBadGateway()).andExpect(jsonPath("$.code").value("AI_RESPONSE_INVALID"));
+        verify(previews).authorize(PROJECT);
+        verify(previews, never()).store(any(), any());
+        verifyNoInteractions(drafts);
+    }
+
 }

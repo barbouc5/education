@@ -4,10 +4,10 @@ import { Component, Input } from '@angular/core';
   selector: 'app-page-header',
   standalone: true,
   template: `
-    <section class="page-header">
+    <section class="page-header" [class.page-header--compact]="compact">
       <div>
         <p class="eyebrow">{{ eyebrow }}</p>
-        <h2>{{ title }}</h2>
+        <h1>{{ title }}</h1>
         <p>{{ subtitle }}</p>
       </div>
       <ng-content />
@@ -15,6 +15,7 @@ import { Component, Input } from '@angular/core';
   `
 })
 export class PageHeaderComponent {
+  @Input() compact = false;
   @Input({ required: true }) eyebrow = '';
   @Input({ required: true }) title = '';
   @Input({ required: true }) subtitle = '';

@@ -32,14 +32,14 @@ function compatibilityScenarioUrl(route: CompatibilityRoute, previewMode: boolea
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'scenarios' },
-  { path: 'scenarios', component: ScenarioWorkflowCenterComponent, title: 'Scénarios | EduPilot Test' },
+  { path: 'scenarios', component: ScenarioWorkflowCenterComponent, title: 'Scénarios | MBA Pilote Tests' },
   { path: 'scenario-workbench/new', pathMatch: 'full', redirectTo: previewCompatibilityRedirect },
-  { path: 'projects', component: ProjectsComponent, title: 'Projets | EduPilot Test' },
-  { path: 'robot-catalog', component: RobotCatalogComponent, title: 'Catalogues Robot | EduPilot Test' },
+  { path: 'projects', component: ProjectsComponent, title: 'Projets | MBA Pilote Tests' },
+  { path: 'robot-catalog', component: RobotCatalogComponent, title: 'Catalogues Robot | MBA Pilote Tests' },
   { path: 'scenario-library', pathMatch: 'full', redirectTo: libraryCompatibilityRedirect },
-  { path: 'scenario-library/:scenarioId/versions/:versionId', component: ScenarioVersionComponent, title: 'Version du scénario | EduPilot Test' },
-  { path: 'execution-history/compare', component: ExecutionComparisonComponent, title: 'Comparaison des exécutions | EduPilot Test' },
-  { path: 'execution-history/:executionId', component: ExecutionDetailComponent, title: 'Détail de l’exécution | EduPilot Test' },
-  { path: 'execution-history', component: ExecutionHistoryComponent, title: 'Historique des exécutions | EduPilot Test' },
+  { path: 'scenario-library/:scenarioId/versions/:versionId', component: ScenarioVersionComponent, title: 'Version du scénario | MBA Pilote Tests' },
+  { path: 'execution-history/compare', component: ExecutionComparisonComponent, title: 'Comparaison des exécutions | MBA Pilote Tests' },
+  { path: 'execution-history/:executionId', component: ExecutionDetailComponent, title: 'Détail de l’exécution | MBA Pilote Tests' },
+  { path: 'execution-history', component: ExecutionHistoryComponent, title: 'Historique des exécutions | MBA Pilote Tests' },
   { path: '**', redirectTo: 'scenarios' }
 ];

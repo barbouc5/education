@@ -1,3 +1,6 @@
+import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
+import { UiMessageComponent } from '../../shared/ui/ui-message.component';
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -8,30 +11,30 @@ import { TestProjectService } from '../../core/services/test-project.service';
 import { ScenarioVersionMutationGate } from './scenario-version-mutation-gate';
 import { ScenarioPublicationSession } from './scenario-publication.state';
 
-@Component({selector:'app-scenario-publication',standalone:true,imports:[CommonModule,FormsModule],template:`
+@Component({selector:'app-scenario-publication',standalone:true,imports: [SecurityActionDirective, CommonModule,UiMessageComponent,FrenchDatePipe,FormsModule],template:`
   @if(session;as s){
-    <section class="glass-panel publication" aria-labelledby="publication-title" [attr.aria-busy]="s.busy">
-      <h3 id="publication-title">Audits et publication V11</h3>
+    <section class="glass-panel publication" [attr.aria-labelledby]="'publication-title-' + version.id + '-' + mode" [attr.aria-busy]="s.busy">
+      <h3 [id]="'publication-title-' + version.id + '-' + mode">{{ mode === 'AUDITS' ? 'Audits persistés' : mode === 'PUBLICATION' ? 'Publication durable V11' : 'Audits et publication V11' }}</h3>
       <button type="button" class="secondary-button refresh-publication" [class.is-loading]="s.loading" (click)="s.refresh()" [disabled]="s.busy">Relire version, provenance, audits et opération</button>
       @if(s.loading){<p role="status">Lecture des données persistées…</p>}
       @if(s.pending){<p role="status">Demande de publication en cours…</p>}
       @if(s.notice){<p role="status">{{s.notice}}</p>}
-      @if(s.message){<p role="alert" class="error">{{s.message}}</p>}
+      @if(s.message){<app-ui-message tone="danger">{{s.message}}</app-ui-message>}
       @if(s.loaded&&s.audits;as audits){
         @if(mode!=='PUBLICATION'){
-        <h4>Validations métier enregistrées</h4>
+        <h4 data-lifecycle-target="validation" tabindex="-1">Validations métier enregistrées</h4>
         <p>Ces audits concernent leurs empreintes enregistrées. Ils ne prouvent ni l’approbation du contenu courant, ni une certification V4 actuelle.</p>
         @if(!audits.businessValidations.length){<p>Aucun audit de validation métier enregistré.</p>}
-        <ol class="persisted-validations">@for(v of audits.businessValidations;track v.id){<li>{{v.id}} · {{v.validatedAt | date:'dd/MM/yyyy HH:mm:ss Z'}} · {{v.actor.id}} ({{v.actor.origin}})<p>Contenu : {{v.contentHash}}</p></li>}</ol>
-        <h4>Préparation source enregistrée</h4>
+        <ol class="persisted-validations">@for(v of audits.businessValidations;track v.id){<li>{{v.id}} · {{v.validatedAt | frenchDate}} · {{v.actor.id}} ({{v.actor.origin}})<p>Contenu : {{v.contentHash}}</p></li>}</ol>
+        <h4 data-lifecycle-target="preparation" tabindex="-1">Préparation source enregistrée</h4>
         @if(audits.sourcePreparation;as p){
-          <p class="persisted-preparation">Validation liée : {{p.validationId}} · {{p.preparedAt | date:'dd/MM/yyyy HH:mm:ss Z'}}</p>
+          <p class="persisted-preparation">Validation liée : {{p.validationId}} · {{p.preparedAt | frenchDate}}</p>
           <p>Contenu : {{p.contentHash}} · SHA-256 source : {{p.sourceSha256}} · {{p.sourceBytes}} octets · Générateur {{p.generatorVersion}}</p>
           <p>Empreinte de certification archivée : {{p.certificationHash}}</p>
         }@else{<p>Aucun audit de préparation source enregistré.</p>}
         }
         @if(mode!=='AUDITS'){
-        <h4>Opération durable V11</h4>
+        <h4 data-lifecycle-target="publication" tabindex="-1">Opération durable V11</h4>
         @if(s.operation;as op){<p class="operation-state">{{op.state}}</p><p>Réservation : {{op.reservation.id}} · Artefact : {{op.reservation.fileName}}</p>
           <p>SHA-256 réservé : {{op.reservation.sourceSha256}} · {{op.reservation.sourceBytes}} octets</p>
           <details><summary>Consulter l’opération et ses empreintes</summary><pre>{{op | json}}</pre></details>
@@ -41,7 +44,7 @@ import { ScenarioPublicationSession } from './scenario-publication.state';
         @if(s.version.publicationStatus==='DRAFT'&&audits.sourcePreparation&&scenario.status==='ACTIVE'){
           <p>Le serveur recontrôle permissions, contenu, intégrité et V4 à chaque demande. Une opération inachevée ne garantit pas une reprise autorisée.</p>
           <label><input type="checkbox" name="publicationConfirmation" [(ngModel)]="s.confirmed" [disabled]="s.busy||s.blockedByServer"> Je confirme demander explicitement la publication de cette version.</label>
-          <button type="button" class="primary-button publish-version" [class.is-loading]="s.pending" (click)="publish()" [disabled]="!s.canRequest">{{s.operation?'Demander la reprise de publication':'Demander la publication'}}</button>
+          <button type="button" class="primary-button publish-version" [class.is-loading]="s.pending" (click)="publish()" [disabled]="!s.canRequest" eduPilotAction="SCENARIO_PUBLISH" [securityProject]="scenario.projectId">{{s.operation?'Demander la reprise de publication':'Demander la publication'}}</button>
         }
         }
       }
@@ -68,6 +71,6 @@ export class ScenarioPublicationComponent implements OnChanges,OnDestroy {
       if(JSON.stringify(v)!==JSON.stringify(this.version))this.versionRead.emit(v);
     });this.ownedSession=this.session;this.sessionReady.emit(this.session);this.session.load(true);
   }
-  publish():void{this.session?.publish({adminToken:this.projects.getAdminToken()});}
+  publish():void{this.session?.publish();}
   ngOnDestroy():void{this.ownedSession?.dispose();}
 }

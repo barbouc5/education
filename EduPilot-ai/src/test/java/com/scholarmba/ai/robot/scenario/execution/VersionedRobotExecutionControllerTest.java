@@ -27,6 +27,26 @@ class VersionedRobotExecutionControllerTest {
     private final UUID left = UUID.randomUUID();
     private final UUID right = UUID.randomUUID();
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CATALOG_VALIDATION_OBSOLETE",
+            "CATALOG_CERTIFICATION_EXPIRED", "CATALOG_CERTIFICATION_VERSION_MISMATCH"})
+    void catalogRefusalIsBusinessConflictWithoutLeakingExceptionMessage(String eligibility) throws Exception {
+        var service = mock(VersionedRobotExecutionService.class);
+        UUID environment = UUID.randomUUID();
+        doThrow(new com.scholarmba.ai.robot.exception.ProjectRobotCatalogUnavailableException(
+                "private diagnostic", eligibility, 8L))
+                .when(service).start(project, left, right, environment, "same-key");
+        var result = mvc(service).perform(post(urlFor("/scenarios/" + left + "/versions/" + right + "/executions"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"environmentId\":\"" + environment + "\",\"idempotencyKey\":\"same-key\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PROJECT_ROBOT_CATALOG_UNAVAILABLE"))
+                .andExpect(jsonPath("$.message").value("Catalogue Robot indisponible"));
+        if (eligibility == null) result.andExpect(jsonPath("$.catalogEligibilityStatus").doesNotExist());
+        else result.andExpect(jsonPath("$.catalogEligibilityStatus").value(eligibility));
+    }
+
     @Test void compareRequiresTwoValidUuidParameters() throws Exception {
         MockMvc mvc = mvc(mock(VersionedRobotExecutionService.class));
         mvc.perform(get(url()).param("left", left.toString())).andExpect(status().isBadRequest());
@@ -97,6 +117,43 @@ class VersionedRobotExecutionControllerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("DRAFT_SECURITY_UNAVAILABLE"));
         org.mockito.Mockito.verify(service, never()).reports(project, left);
+    }
+
+    @Test void localIdentityReadsWithoutAdminHeaderButRefreshStillRequiresAdminToken() throws Exception {
+        var environment = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("edupilot.security.local-mock.enabled", "true")
+                .withProperty("edupilot.security.local-mock.actor-id", UUID.randomUUID().toString())
+                .withProperty("edupilot.security.local-mock.projects", project.toString())
+                .withProperty("edupilot.security.local-mock.permissions", "PROJECT_ACCESS,EXECUTE_SCENARIO");
+        environment.setActiveProfiles("local");
+        var security = new com.scholarmba.ai.project.security.LocalDraftSecurity(environment);
+        var service = mock(VersionedRobotExecutionService.class);
+        var execution = new com.scholarmba.ai.robot.scenario.persistence.StoredRobotExecution(
+                left, right, project, UUID.randomUUID(), UUID.randomUUID(),
+                com.scholarmba.ai.robot.scenario.persistence.RobotExecutionStatus.PASSED,
+                java.time.Instant.now(), null, null, 0, null, java.time.Instant.now(), java.time.Instant.now());
+        when(service.get(project, left)).thenReturn(execution);
+        when(service.reports(project, left)).thenReturn(List.of());
+        when(service.refresh(project, left)).thenReturn(execution);
+        var mvc = MockMvcBuilders.standaloneSetup(new VersionedRobotExecutionController(service,
+                        new ProjectAccessGuard(security, security)))
+                .setControllerAdvice(new VersionedRobotExecutionExceptionHandler())
+                .addFilters(new com.scholarmba.ai.project.security.AdminMutationFilter("fixture-admin-token"))
+                .build();
+
+        mvc.perform(get(urlFor("/robot-executions/" + left)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PASSED"));
+        mvc.perform(get(urlFor("/robot-executions/" + left + "/reports"))).andExpect(status().isOk());
+        mvc.perform(get("/api/test-projects/" + UUID.randomUUID() + "/robot-executions/" + left))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PROJECT_PERMISSION_DENIED"));
+        mvc.perform(post(urlFor("/robot-executions/" + left + "/refresh")))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("ADMIN_TOKEN_INVALID"));
+        verify(service, never()).refresh(project, left);
+        mvc.perform(post(urlFor("/robot-executions/" + left + "/refresh"))
+                        .header("X-EduPilot-Admin-Token", "fixture-admin-token"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PASSED"));
+        verify(service, never()).start(any(), any(), any(), any(), any());
+        verify(service, never()).replay(any(), any(), any());
     }
 
     @Test void replayReturns201WhenCreatedAnd200WhenIdempotent() throws Exception {

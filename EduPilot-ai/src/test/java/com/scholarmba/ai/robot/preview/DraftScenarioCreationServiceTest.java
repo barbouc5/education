@@ -41,7 +41,7 @@ class DraftScenarioCreationServiceTest {
         when(actors.currentActor()).thenReturn(ACTOR);
         when(locks.lockProjectVersion(PROJECT)).thenReturn(Optional.of(1L));
         when(projects.findById(PROJECT)).thenReturn(Optional.of(new TestProject(PROJECT, "test", "Test", null,
-                "ANGULAR_SPRING", true, true, 1, Instant.EPOCH, Instant.EPOCH)));
+                "ANGULAR_SPRING", true, true, 1, 1, Instant.EPOCH, Instant.EPOCH)));
         when(catalogs.loadRequiredForGeneration(PROJECT)).thenReturn(CATALOG);
         stub(evidence);
         scenario = new StoredRobotScenario(UUID.randomUUID(), PROJECT, "Nom", RobotScenarioStatus.ACTIVE, ACTOR.id(), Instant.now(), Instant.now());
@@ -107,7 +107,7 @@ class DraftScenarioCreationServiceTest {
     }
     @Test void inactiveProject() {
         when(projects.findById(PROJECT)).thenReturn(Optional.of(new TestProject(PROJECT, "test", "Test", null,
-                "ANGULAR_SPRING", false, true, 1, Instant.EPOCH, Instant.EPOCH)));
+                "ANGULAR_SPRING", false, true, 1, 1, Instant.EPOCH, Instant.EPOCH)));
         error("PROJECT_INACTIVE"); verifyNoInteractions(previews, catalogs);
     }
     @Test void unknownEvidenceFieldsRejected() {

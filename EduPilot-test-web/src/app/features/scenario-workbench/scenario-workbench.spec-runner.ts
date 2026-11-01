@@ -1,5 +1,9 @@
+import { PersistedRobotScenarioService } from '../../core/services/persisted-robot-scenario.service';
 import 'zone.js/node';
 import '@angular/compiler';
+import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
+import { DeletionService } from '../../shared/ui/deletion.service';
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -24,6 +28,10 @@ import { routes } from '../../app.routes';
 import { libraryCompatibilityRedirect, previewCompatibilityRedirect } from '../../app.routes';
 import { AppComponent, TEST_PLATFORM_NAVIGATION } from '../../app.component';
 import { ScenarioWorkflowCenterComponent } from '../scenarios/scenario-workflow-center.component';
+import { VersionLifecycleComponent } from '../scenarios/version-lifecycle.component';
+import { ScenarioWorkflowVersionWorkspaceComponent } from '../scenarios/scenario-workflow-version-workspace.component';
+import { ScenarioPublicationComponent } from '../scenario-library/scenario-publication.component';
+import { RobotWorkflowHttpError } from '../../core/services/robot-workflow-http';
 import { ScenarioWorkflowCardComponent } from '../scenarios/scenario-workflow-card.component';
 import { RobotScenarioWorkflowApiService } from '../../core/services/robot-scenario-workflow-api.service';
 import { PersistedRobotScenario, PersistedRobotScenarioVersion, PersistedRobotScenarioVersionSummary } from '../../core/models/persisted-robot-scenario.models';
@@ -50,47 +58,32 @@ function equal(actual: unknown, expected: unknown, message: string): void {
   assert(Object.is(actual, expected), `${message}: attendu ${String(expected)}, obtenu ${String(actual)}`);
 }
 
-test('cycle de vie dépliable conserve les étapes, diagnostics et actions sans lecture serveur au repli', () => {
+test('scénarios : filtre Actifs / Archivés / Tous conserve la consultation sans changer le projet',()=>{
+  TestBed.configureTestingModule({providers:[{provide:ProjectContextService,useValue:{}},{provide:ScenarioWorkflowCenterService,useValue:{currentVersion:()=>undefined,latestExecution:()=>undefined}},
+    {provide:ActivatedRoute,useValue:{}},{provide:Router,useValue:{}}]});
+  const component=TestBed.runInInjectionContext(()=>new ScenarioWorkflowCenterComponent());
+  const make=(id:string,status:'ACTIVE'|'ARCHIVED'):ScenarioWorkflowItem=>({scenario:{id,projectId:'p',businessName:id,status,createdAt:'',updatedAt:''},versions:[],executions:[]});
+  component.items=[make('actif','ACTIVE'),make('archive','ARCHIVED')];
+  equal(component.visibleItems.length,1,'actifs par défaut');equal(component.visibleItems[0].scenario.id,'actif','bon actif');equal(component.filters[0].count,1,'compteur des actifs');
+  component.lifecycleFilter='ARCHIVED';equal(component.visibleItems[0].scenario.id,'archive','archive consultable');
+  component.lifecycleFilter='ALL';equal(component.visibleItems.length,2,'tous');
+});
+
+test('la cartouche globale est supprimée et les versions fermées ne chargent aucune preuve', () => {
   const scenario: PersistedRobotScenario = { id: 'lifecycle-scenario', projectId: project.id, businessName: 'Cycle', status: 'ACTIVE', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
-  const item: ScenarioWorkflowItem = { scenario, versions: [], executions: [] };
-  const labels = ['Création du scénario', 'Analyse IA ou préparation déterministe', 'Mapping des capacités et mots-clés Robot',
-    'Preview et assemblage du RobotPlan', 'Validation métier', 'Préparation et publication de la version',
-    'Certification V4 et preuves physiques V3', 'Vérification d’éligibilité D6', 'Exécution Robot sécurisée', 'Consultation des rapports'];
-  const details = { creationMode: 'IA', currentStage: 'Validation métier · bloqué', loaded: true,
-    steps: labels.map((label, index) => ({ id: `step-${index}`, label, state: index === 4 ? 'BLOCKED' as const : 'COMPLETED' as const,
-      detail: `Détail ${index}`, diagnostic: index === 4 ? 'SCENARIO_REVIEW_REQUIRED' : undefined,
-      action: index === 4 ? 'VALIDATION' as const : undefined })) };
-  const workflow = { currentVersion: () => undefined, latestExecution: () => undefined };
   TestBed.configureTestingModule({ imports: [ScenarioWorkflowCardComponent], providers: [
-    { provide: ScenarioWorkflowCenterService, useValue: workflow }
+    { provide: ScenarioWorkflowCenterService, useValue: { currentVersion: () => undefined, latestExecution: () => undefined } }
   ] });
   const fixture = TestBed.createComponent(ScenarioWorkflowCardComponent);
-  fixture.componentRef.setInput('item', item); fixture.componentRef.setInput('expanded', true); fixture.componentRef.setInput('details', details);
-  fixture.detectChanges();
-  const root = fixture.nativeElement as HTMLElement;
-  const toggle = root.querySelector('.lifecycle-toggle') as HTMLButtonElement;
-  const steps = root.querySelector('.lifecycle .steps') as HTMLOListElement;
-  equal(toggle.getAttribute('aria-expanded'), 'false', 'la cartouche commence repliée');
-  assert(steps.hidden, 'les étapes sont masquées initialement');
-  toggle.click(); fixture.detectChanges();
-  equal(toggle.getAttribute('aria-expanded'), 'true', 'le clic ouvre la cartouche accessible');
-  equal(root.querySelectorAll('.lifecycle .steps > li').length, 10, 'les dix étapes existantes restent présentes et ordonnées');
-  assert(root.textContent?.includes('SCENARIO_REVIEW_REQUIRED'), 'le diagnostic serveur est visible à l’ouverture');
-  const action = [...root.querySelectorAll('.step-action')].find(button => button.textContent?.includes('Ouvrir la validation métier')) as HTMLButtonElement;
-  assert(action, 'l’action existante de validation reste disponible');
-  let emitted: unknown;
-  fixture.componentInstance.action.subscribe(value => emitted = value);
-  action.click(); fixture.detectChanges();
-  equal(emitted, 'VALIDATION', 'l’action continue d’émettre la validation demandée');
-  toggle.click(); fixture.detectChanges();
-  assert(steps.hidden, 'le second clic replie le contenu');
-  equal(root.querySelectorAll('.lifecycle .steps > li').length, 10, 'le repli conserve le DOM et les données des étapes');
-  equal(root.textContent?.includes('Validation métier · bloqué'), true, 'le résumé serveur reste visible replié');
+  fixture.componentRef.setInput('item', { scenario, versions: [], executions: [] });
+  fixture.componentRef.setInput('expanded', true); fixture.detectChanges();
+  equal(fixture.nativeElement.querySelector('.lifecycle'), null, 'aucune cartouche globale');
+  equal(fixture.nativeElement.querySelector('app-scenario-workflow-version-workspace'), null, 'aucun chargement sans ouverture');
   fixture.destroy();
 });
 
 const project: TestProject = { id: 'project-a', name: 'Projet A', technicalKey: 'projet-a', description: null,
-  applicationType: 'ANGULAR_SPRING', active: true, robotConfigured: false, configurationVersion: 1 };
+  applicationType: 'ANGULAR_SPRING', active: true, robotConfigured: false, projectRevision: 1, configurationVersion: 1 };
 const otherProject = { ...project, id: 'project-b', name: 'Projet B' };
 const analysis: RobotPlanPreviewAnalysis = {
   understanding: { intent: 'Consulter les élèves', preconditions: ['Être connecté'],
@@ -163,7 +156,7 @@ async function harness(initialProject: TestProject | undefined = project) {
 
 test('menu unique Scénarios, redirections compatibles et routes profondes conservées', () => {
   TestBed.configureTestingModule({ imports: [AppComponent], providers: [provideRouter([]),
-    { provide: ProjectContextService, useValue: { load: () => {} } }] });
+    { provide: ProjectContextService, useValue: { load: () => {}, project$: new BehaviorSubject(undefined) } }] });
   const router = TestBed.inject(Router);
   const previewUrl = TestBed.runInInjectionContext(() => previewCompatibilityRedirect({
     queryParams: { projectId: 'p', scenarioId: 's', versionId: 'v' }, fragment: 'resume'
@@ -185,7 +178,7 @@ test('menu unique Scénarios, redirections compatibles et routes profondes conse
   const scenarioEntries = navigation.filter(n => ['Scénarios', 'Preview IA', 'Scénarios versionnés'].includes(n.label));
   equal(scenarioEntries.length, 1, 'une seule entrée parmi les trois parcours fusionnés');
   equal(scenarioEntries[0].label, 'Scénarios', 'entrée conservée');
-  equal(navigation.map(n => n.label).join('|'), 'Scénarios|Historique|Projets|Catalogues Robot|Campagnes|Modeler', 'autres entrées du menu inchangées');
+  equal(navigation.map(n => n.label).join('|'), 'Scénarios|Historique|Projets|Catalogues|Campagnes|Modeler', 'autres entrées du menu inchangées');
   const fixture = TestBed.createComponent(AppComponent); fixture.detectChanges();
   equal((fixture.nativeElement as HTMLElement).querySelectorAll('select').length, 0, 'aucun sélecteur global Projet/Environnement');
   fixture.destroy();
@@ -240,7 +233,7 @@ skip('Workflow Center garde l’IA par défaut et permet le mode déterministe s
   equal(backend.pending.length, 1, 'seule la découverte en lecture est déclenchée au changement de mode');
   equal(backend.pending[0].request.method, 'GET', 'aucun POST automatique');
   equal(backend.pending[0].request.url, `/api/test-projects/${project.id}/deterministic-capabilities`, 'découverte liée au projet sélectionné');
-  equal(backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), 'local-test-token', 'contrôle local d’autorisation transmis');
+  equal(backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), null, 'aucun jeton navigateur');
   const discovery: DeterministicCapabilitiesResponse = { projectId: project.id, catalogConfigurationVersion: project.configurationVersion,
     registryVersion: 'registry-test', capabilities: [{ id: 'SHELL_VERIFICATION', label: 'Vérifier le shell',
       description: 'Contrôler le shell EduPilot', parameters: [] }] };
@@ -268,7 +261,7 @@ test('changement de projet vide les données, ignore les réponses tardives et c
   const context = { project$, projects$: new BehaviorSubject([project, otherProject]), selectProject: (value: TestProject | undefined) => project$.next(value) };
   const routeStub = { queryParamMap: new BehaviorSubject(convertToParamMap({})), snapshot: { queryParamMap: convertToParamMap({}) } };
   const routerStub = { navigate: () => Promise.resolve(true) };
-  TestBed.configureTestingModule({ imports: [ScenarioWorkflowCenterComponent], providers: [
+  TestBed.configureTestingModule({ imports: [ScenarioWorkflowCenterComponent], providers: [provideRouter([]),
     { provide: ActivatedRoute, useValue: routeStub }, { provide: Router, useValue: routerStub },
     { provide: ProjectContextService, useValue: context }, { provide: ScenarioWorkflowCenterService, useValue: center },
     { provide: ProjectRobotCatalogService, useValue: {} },
@@ -306,7 +299,9 @@ test('Historique choisit un projet localement et garde le filtre environnement f
     { path: '', component: ExecutionHistoryComponent },
     { path: 'execution-history/:executionId', component: ExecutionHistoryComponent }
   ]),
-    { provide: ProjectContextService, useValue: context }, { provide: RobotExecutionHistoryService, useValue: api }
+    { provide: ProjectContextService, useValue: context }, { provide: RobotExecutionHistoryService, useValue: api },
+    { provide: PersistedRobotScenarioService, useValue: { get: (p: string, id: string) => of({ id, projectId: p, businessName: 'Scénario serveur' }), version: (p: string, s: string, id: string) => of({ id, projectId: p, scenarioId: s, versionNumber: id === 'v2' ? 2 : 1 }) } },
+    { provide: TestProjectService, useValue: { listEnvironments: () => of([]) } }
   ] });
   const fixture = TestBed.createComponent(ExecutionHistoryComponent); fixture.detectChanges(); await settle(fixture);
   const root = fixture.nativeElement as HTMLElement;
@@ -346,6 +341,40 @@ test('Historique choisit un projet localement et garde le filtre environnement f
   fixture.destroy();
 });
 
+test('historique depuis une version : filtres réels dès la première lecture et changement V1/V2 isolé', async () => {
+  const project$ = new BehaviorSubject<TestProject | undefined>(project);
+  const context = { project$, projects$: new BehaviorSubject([project, otherProject]), selectProject: (p: TestProject | undefined) => project$.next(p) };
+  const query = new BehaviorSubject(convertToParamMap({ projectId: project.id, scenarioId: 'scenario', versionId: 'v1' }));
+  const reads: { projectId: string; filters: ExecutionHistoryFilters; response: Subject<ExecutionHistoryPage> }[] = [];
+  const api = { history: (p: string, filters: ExecutionHistoryFilters) => {
+    const response = new Subject<ExecutionHistoryPage>(); reads.push({ projectId: p, filters: { ...filters }, response }); return response;
+  } };
+  const router = { navigate: () => Promise.resolve(true), events: new Subject(), createUrlTree: () => null, serializeUrl: () => '' };
+  TestBed.configureTestingModule({ imports: [ExecutionHistoryComponent], providers: [provideRouter([]),
+    { provide: ActivatedRoute, useValue: { queryParamMap: query } }, { provide: Router, useValue: router },
+    { provide: ProjectContextService, useValue: context }, { provide: RobotExecutionHistoryService, useValue: api },
+    { provide: PersistedRobotScenarioService, useValue: { get: (p: string, id: string) => of({ id, projectId: p, businessName: 'Scénario serveur' }), version: (p: string, s: string, id: string) => of({ id, projectId: p, scenarioId: s, versionNumber: id === 'v2' ? 2 : 1 }) } },
+    { provide: TestProjectService, useValue: { listEnvironments: () => of([]) } }
+  ] });
+  const fixture = TestBed.createComponent(ExecutionHistoryComponent); fixture.detectChanges();
+  equal(reads.length, 1, 'une seule lecture initiale');
+  equal(reads[0].filters.scenarioId, 'scenario', 'scénario transmis à l’API');
+  equal(reads[0].filters.versionId, 'v1', 'filtre V1 transmis à l’API');
+  reads[0].response.next({ content: [{ id: 'old-v1' } as PersistedRobotExecution], page: 0, size: 25, totalElements: 1, sort: 'queuedAt,desc' }); fixture.detectChanges();
+  equal(fixture.componentInstance.items.length, 1, 'ligne V1 initiale reçue du serveur');
+  query.next(convertToParamMap({ projectId: project.id, scenarioId: 'scenario', versionId: 'v2' })); fixture.detectChanges();
+  equal(reads.length, 2, 'changement de lien dans le même projet relit une fois');
+  equal(reads[1].filters.versionId, 'v2', 'V2 remplace V1 dans la requête');
+  equal(fixture.componentInstance.items.length, 0, 'ancienne ligne V1 retirée pendant la lecture V2');
+  reads[1].response.next({ content: [], page: 0, size: 25, totalElements: 0, sort: 'queuedAt,desc' }); reads[1].response.complete();
+  reads[0].response.next({ content: [{ id: 'old-v1' } as PersistedRobotExecution], page: 0, size: 25, totalElements: 1, sort: 'queuedAt,desc' }); reads[0].response.complete(); fixture.detectChanges();
+  equal(fixture.componentInstance.items.length, 0, 'réponse V1 tardive ignorée');
+  fixture.componentInstance.changeProject(otherProject.id); fixture.detectChanges();
+  equal(reads[2].projectId, otherProject.id, 'nouveau projet');
+  equal(reads[2].filters.versionId, undefined, 'ancienne version non propagée au nouveau projet');
+  fixture.destroy();
+});
+
 test('lien profond ouvre le scénario et la version exacte, avec mode IA et contexte de retour', async () => {
   const scenario: PersistedRobotScenario = { id: 'scenario-link', projectId: project.id, businessName: 'Scénario lié', status: 'ACTIVE', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
   const summary = (id: string, versionNumber: number, publicationStatus: 'DRAFT' | 'PUBLISHED'): PersistedRobotScenarioVersionSummary => ({
@@ -360,7 +389,7 @@ test('lien profond ouvre le scénario et la version exacte, avec mode IA et cont
   const query = new BehaviorSubject(convertToParamMap({ projectId: project.id, scenarioId: scenario.id, versionId: older.id, mode: 'ai' }));
   const navigationCalls: unknown[][] = [];
   const routeStub = { queryParamMap: query, snapshot: { queryParamMap: convertToParamMap({}), paramMap: convertToParamMap({}) } };
-  const routerStub = { navigate: (...args: unknown[]) => { navigationCalls.push(args); return Promise.resolve(true); } };
+  const routerStub = { events: new Subject(), createUrlTree: () => null, serializeUrl: () => '', navigate: (...args: unknown[]) => { navigationCalls.push(args); return Promise.resolve(true); } };
   const project$ = new BehaviorSubject<TestProject | undefined>(otherProject);
   const context = { project$, projects$: new BehaviorSubject([project, otherProject]), selectProject: (selected: TestProject | undefined) => project$.next(selected) };
   const center = { load: () => of([item]), currentVersion: (value: ScenarioWorkflowItem) => value.versions?.[1],
@@ -369,7 +398,7 @@ test('lien profond ouvre le scénario et la version exacte, avec mode IA et cont
     getProvenance: () => of({ projectId: project.id, scenarioId: scenario.id, versionId: older.id, kind: 'HISTORICAL', robotPlanAssembly: null }),
     getPreparationAudits: () => of({ projectId: project.id, scenarioId: scenario.id, versionId: older.id, businessValidations: [], sourcePreparation: null }),
     getPublicationOperation: () => throwError(() => new Error('no recorded operation')) };
-  TestBed.configureTestingModule({ imports: [ScenarioWorkflowCenterComponent], providers: [
+  TestBed.configureTestingModule({ imports: [ScenarioWorkflowCenterComponent], providers: [provideRouter([]),
     { provide: ActivatedRoute, useValue: routeStub }, { provide: Router, useValue: routerStub },
     { provide: ProjectContextService, useValue: context }, { provide: ScenarioWorkflowCenterService, useValue: center },
     { provide: ProjectRobotCatalogService, useValue: {} }, { provide: RobotPlanPreviewApiService, useValue: { createCoherentPreview: () => of(receipt()) } },
@@ -396,6 +425,8 @@ test('lien profond ouvre le scénario et la version exacte, avec mode IA et cont
   const robotSection = sections.find(button => button.textContent?.includes('RobotPlan et source'))!;
   const robotContent = robotSection.parentElement!.querySelector('.section-content') as HTMLElement;
   robotSection.click(); fixture.detectChanges();
+  assert(!robotContent.hidden, 'les détails RobotPlan s’ouvrent à la demande');
+  robotSection.click(); fixture.detectChanges();
   assert(robotContent.hidden, 'les sections du workspace se replient indépendamment');
   equal(robotSection.parentElement!.querySelector('.section-content'), robotContent, 'le repli ne détruit pas les formulaires et les données');
   robotSection.click(); fixture.detectChanges();
@@ -406,11 +437,11 @@ test('lien profond ouvre le scénario et la version exacte, avec mode IA et cont
   equal(selectedCard.querySelector('app-scenario-workflow-version-workspace'), workspace, 'le repli conserve l’instance et son état');
   versionButton.click(); fixture.detectChanges();
   equal(selectedCard.querySelector('app-scenario-workflow-version-workspace'), workspace, 'la réouverture conserve les formulaires consultés');
-  const executionSection = [...selectedCard.querySelectorAll('.section-toggle')].find(button => button.textContent?.includes('Exécution D6')) as HTMLButtonElement;
+  const executionSection = [...selectedCard.querySelectorAll('.section-toggle')].find(button => button.textContent?.includes('Exécutions Robot')) as HTMLButtonElement;
   executionSection.click(); fixture.detectChanges(); await settle(fixture);
   assert(selectedCard.textContent?.includes('lecture seule'), 'version publiée historique consultée sans action de lancement');
   assert(selectedCard.querySelector('.version-row')?.textContent?.includes('V1'), 'la version historique sélectionnée reste marquée dans la cartouche');
-  const executionLink = selectedCard.querySelector('app-version-execution-panel a') as HTMLAnchorElement | null;
+  const executionLink = selectedCard.querySelector('app-version-execution-panel li a') as HTMLAnchorElement | null;
   equal(executionLink, null, 'aucun lien de rapport inventé sans exécution persistée');
   assert(navigationCalls.length >= 1, 'sélection versionnée met à jour l’URL de retour');
   const latestButton = [...root.querySelectorAll('.version-row')].find(button => button.textContent?.includes('V2')) as HTMLButtonElement;
@@ -597,7 +628,7 @@ test('rendu ASSEMBLED : compréhension complète, capacités, RobotPlan et trace
   equal(h.element.querySelector('time')?.dateTime, expected.expiresAt, 'TTL serveur exact');
   equal(h.element.querySelectorAll('.editor button').length, 1, 'une action de preview');
   equal(h.backend.pending.length, 1, 'aucun DRAFT implicite après preview');
-  equal(h.backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), 'test-local-token', 'auth locale existante sur clic');
+  equal(h.backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), null, 'aucun jeton navigateur');
 });
 
 test('un résultat Preview IA neuf rouvre les cinq sections après les replis précédents', async () => {
@@ -755,6 +786,7 @@ for (const [status, body, kind, text] of [
   [410, { code: 'PREVIEW_EXPIRED', message: 'Expirée' }, 'expired', 'Preview expirée'],
   [409, { code: 'PREVIEW_NOT_ASSEMBLED', message: 'Refus générique' }, 'error', 'Preview indisponible'],
   [502, { code: 'AI_SERVICE_UNAVAILABLE', message: 'Service IA indisponible' }, 'error', 'Service IA indisponible'],
+  [502, { code: 'AI_RESPONSE_INVALID', message: 'Operation preview/DRAFT refusee' }, 'error', 'Operation preview/DRAFT refusee'],
   [503, { code: 'ADMIN_API_DISABLED', message: 'API désactivée' }, 'error', 'API désactivée'],
   [504, { code: 'GATEWAY_TIMEOUT', message: 'Délai dépassé' }, 'error', 'Délai dépassé'],
   [0, null, 'error', 'Connexion impossible']
@@ -922,13 +954,190 @@ test('les requêtes D2 autorisent Preview IA et découverte déterministe, sans 
   equal(dom.window.localStorage.length, 0, 'aucune preview en localStorage'); equal(dom.window.sessionStorage.length, 0, 'aucune preview en sessionStorage');
 });
 
+function lifecycleData(id: string, number: number) {
+  const scenario: PersistedRobotScenario = { id: 'lifecycle', projectId: project.id, businessName: 'Cycle par version', status: 'ACTIVE', createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z' };
+  const scope = { projectId: project.id, scenarioId: scenario.id, versionId: id }, hash = 'a'.repeat(64), date = '2026-10-29T12:00:00Z';
+  const a: AssembledRobotPlan = { ...assembly, projectId: project.id, catalogConfigurationVersion: number + 3 };
+  const version: PersistedRobotScenarioVersion = { id, projectId: project.id, scenarioId: scenario.id, versionNumber: number,
+    catalogConfigurationVersion: number + 3, businessDescription: `Description ${id}`, robotPlanJson: JSON.stringify(a.plan),
+    robotSource: 'Source persistée', robotSourceSha256: hash, publicationStatus: 'PUBLISHED', publishedAt: date, publishedSuiteReference: `${id}.robot`, createdAt: date };
+  const origin = { ...scope, kind: 'DETERMINISTIC' as const, robotPlanAssembly: a };
+  const audits = { ...scope, businessValidations: [{ ...scope, id: `validation-${id}`, contentHash: hash, actor: { id: 'server', origin: 'SIMULATED' as const },
+    idempotencyKey: `key-${id}`, requestHash: hash, validatedAt: date }], sourcePreparation: { ...scope, validationId: `validation-${id}`, contentHash: hash,
+    actor: { id: 'server', origin: 'SIMULATED' as const }, requestHash: hash, sourceSha256: hash, sourceBytes: 42, generatorVersion: 'generator', certificationHash: hash, preparedAt: date } };
+  const operation = { state: 'PUBLISHED' as const, publishedAt: date, reservation: { ...scope, id: `operation-${id}`, actor: { id: 'server', origin: 'SIMULATED' as const },
+    requestHash: hash, contentHash: hash, preparationHash: hash, sourceSha256: hash, sourceBytes: 42, fileName: `${id}.robot`, reservedAt: date } };
+  return { scenario, version, origin, audits, operation };
+}
+
+for (const error of ['', 'Accès refusé (HTTP 403)', 'Lecture indisponible (HTTP 500)']) {
+  test(`cycle version : preuves persistées, états indisponibles et actions (${error || 'succès'})`, () => {
+    const d = lifecycleData('v2', 2);
+    TestBed.configureTestingModule({ imports: [VersionLifecycleComponent] });
+    const fixture = TestBed.createComponent(VersionLifecycleComponent);
+    for (const [key, value] of Object.entries({ version: d.version, provenance: d.origin, audits: error ? undefined : d.audits, operation: error ? undefined : d.operation, error })) fixture.componentRef.setInput(key, value);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    equal(root.querySelectorAll('.steps li').length, 4, 'quatre étapes sans exécution mélangée');
+    equal(root.querySelector('[data-step="validation"]')?.getAttribute('data-state'), error ? 'UNKNOWN' : 'COMPLETED', 'validation exclusivement selon la preuve disponible');
+    equal(root.querySelector('[data-step="publication"]')?.getAttribute('data-state'), error ? 'UNKNOWN' : 'COMPLETED', 'publication croisée avec V11');
+    let section = ''; fixture.componentInstance.sectionRequested.subscribe(v => section = v);
+    (root.querySelector('[data-step="validation"] button') as HTMLButtonElement).click();
+    equal(section, 'validation', 'action navigue vers les détails de cette instance');
+    (root.querySelector('.lifecycle-toggle') as HTMLButtonElement).click(); fixture.detectChanges();
+    assert((root.querySelector('.lifecycle > div') as HTMLElement).hidden, 'repli accessible sans lecture');
+    fixture.destroy();
+  });
+}
+
+test('preuves d’une autre version ou publication incomplète : aucun état terminé inventé', () => {
+  const v1 = lifecycleData('v1', 1), v2 = lifecycleData('v2', 2);
+  const component = new VersionLifecycleComponent();
+  component.version = v1.version; component.provenance = v2.origin; component.audits = v2.audits; component.operation = v2.operation;
+  assert(component.steps.every(s => s.state === 'UNKNOWN'), 'toutes les références étrangères sont rejetées');
+  component.provenance = { projectId: project.id, scenarioId: v1.scenario.id, versionId: v1.version.id, kind: 'HISTORICAL', robotPlanAssembly: null };
+  component.audits = { ...v1.audits, businessValidations: [], sourcePreparation: null }; component.operation = null;
+  equal(component.steps[0].state, 'NOT_APPLICABLE', 'provenance historique compatible');
+  equal(component.steps[1].state, 'NOT_STARTED', 'absence explicite de validation');
+  equal(component.steps[2].state, 'NOT_STARTED', 'source seule ne vaut pas préparation');
+  equal(component.steps[3].state, 'UNKNOWN', 'PUBLISHED seul ne prouve pas V11');
+});
+
+test('V1 et V2 ouvertes indépendamment : lectures à la demande, audits isolés et exécutions filtrées', async () => {
+  const v1 = lifecycleData('v1', 1), v2 = lifecycleData('v2', 2), calls: string[] = [];
+  const data = (id: string) => id === 'v1' ? v1 : v2;
+  const read = <T,>(key: string, id: string, value: T) => { calls.push(`${key}/${id}`); return of(value); };
+  const api = {
+    getScenario: () => of(v1.scenario), getVersion: (_p: string, _s: string, id: string) => read('version', id, data(id).version),
+    getProvenance: (_p: string, _s: string, id: string) => read('origin', id, id === 'v1'
+      ? { ...v1.origin, kind: 'HISTORICAL', robotPlanAssembly: null } : v2.origin),
+    getPreparationAudits: (_p: string, _s: string, id: string) => read('audits', id, id === 'v1' ? { ...v1.audits, businessValidations: [], sourcePreparation: null } : v2.audits),
+    getPublicationOperation: (_p: string, _s: string, id: string) => { calls.push(`operation/${id}`); return id === 'v1' ? throwError(() => new RobotWorkflowHttpError(404, 'PUBLICATION_OPERATION_NOT_FOUND', 'Absente')) : of(v2.operation); }
+  };
+  const item: ScenarioWorkflowItem = { scenario: v1.scenario, versions: [v2.version, v1.version], executions: [] };
+  const executions = [{ id: 'run-v2', projectId: project.id, scenarioId: v1.scenario.id, scenarioVersionId: 'v2', status: 'PASSED', queuedAt: '2026-10-29T12:00:00Z' }];
+  TestBed.configureTestingModule({ imports: [ScenarioWorkflowCardComponent], providers: [provideRouter([]),
+    { provide: ScenarioWorkflowCenterService, useValue: { currentVersion: () => v2.version, latestExecution: () => undefined } },
+    { provide: RobotScenarioWorkflowApiService, useValue: api },
+    { provide: ProjectContextService, useValue: { project$: new BehaviorSubject(project) } },
+    { provide: TestProjectService, useValue: { listEnvironments: () => of([]), getAdminToken: () => undefined } },
+    { provide: VersionedRobotExecutionApiService, useValue: { listForScenario: () => of(executions) } }
+  ] });
+  const fixture = TestBed.createComponent(ScenarioWorkflowCardComponent);
+  fixture.componentRef.setInput('item', item); fixture.componentRef.setInput('expanded', true); fixture.detectChanges();
+  equal(calls.length, 0, 'aucune preuve chargée avant ouverture');
+  const root = fixture.nativeElement as HTMLElement;
+  const card = (id: string) => root.querySelector(`[data-version-id="${id}"]`)!;
+  (card('v2').querySelector('.version-row') as HTMLButtonElement).click(); fixture.detectChanges(); await settle(fixture);
+  equal(calls.filter(c => c === 'audits/v2').length, 1, 'session V11 réutilisée pour les audits');
+  equal(calls.filter(c => c.endsWith('/v1')).length, 0, 'V1 pas encore lue');
+  equal(card('v2').querySelector('[data-step="publication"]')?.getAttribute('data-state'), 'COMPLETED', 'V2 V11 confirmée');
+  assert(card('v2').querySelector('.latest-version-execution')?.textContent?.includes('run-v2 — PASSED'), 'dernière exécution propre à V2');
+  (card('v1').querySelector('.version-row') as HTMLButtonElement).click(); fixture.detectChanges(); await settle(fixture);
+  equal(card('v1').querySelector('[data-step="validation"]')?.getAttribute('data-state'), 'NOT_STARTED', 'V1 ne reçoit pas la validation V2');
+  assert(!card('v1').textContent?.includes('run-v2'), 'aucune exécution V2 dans V1');
+  equal(card('v2').querySelector('[data-step="validation"]')?.getAttribute('data-state'), 'COMPLETED', 'V2 conserve ses preuves');
+  const before = calls.length;
+  (card('v1').querySelector('.version-row') as HTMLButtonElement).click(); fixture.detectChanges();
+  (card('v1').querySelector('.version-row') as HTMLButtonElement).click(); fixture.detectChanges();
+  equal(calls.length, before, 'repli/réouverture ne relit pas les preuves');
+  const v1Reads = calls.filter(c => c.endsWith('/v1')).length;
+  (card('v2').querySelector('.refresh-lifecycle') as HTMLButtonElement).click(); fixture.detectChanges(); await settle(fixture);
+  equal(calls.filter(c => c === 'audits/v2').length, 2, 'actualisation explicite des seuls audits V2');
+  equal(calls.filter(c => c.endsWith('/v1')).length, v1Reads, 'actualiser V2 ne relit pas V1');
+  const publicationAction = card('v2').querySelector('[data-step="publication"] button') as HTMLButtonElement;
+  publicationAction.click(); fixture.detectChanges(); await settle(fixture);
+  const publications = fixture.debugElement.queryAll(By.directive(ScenarioPublicationComponent)).map(d => d.componentInstance as ScenarioPublicationComponent);
+  equal(publications.length, 2, 'panneaux audits et publication V2 accessibles');
+  equal(publications[0].session, publications[1].session, 'même session sans requête redondante');
+  equal(calls.filter(c => c === 'audits/v2').length, 2, 'ouvrir publication ne recharge pas les audits');
+  const readsBeforeNavigation = calls.length;
+  for (const step of ['design', 'validation', 'preparation', 'publication']) {
+    (card('v2').querySelector(`[data-step="${step}"] button`) as HTMLButtonElement).click();
+    fixture.detectChanges(); await settle(fixture);
+    const target = card('v2').querySelector(`[data-lifecycle-target="${step}"]`);
+    equal(dom.window.document.activeElement, target, `focus dans la preuve ${step} de V2`);
+    assert(!target?.closest('[hidden]'), 'la preuve ciblée est visible');
+    assert(!card('v1').contains(dom.window.document.activeElement), 'aucun focus dans V1');
+  }
+  equal(calls.length, readsBeforeNavigation, 'navigation entre étapes sans nouvelle lecture');
+  const history = card('v2').querySelector('.history-link');
+  assert(history?.getAttribute('href')?.includes('versionId=v2'), 'historique filtré sur V2');
+
+  fixture.destroy();
+});
+
+for (const status of [401, 403, 404, 500]) {
+  test(`lecture de version HTTP ${status} : diagnostic exact, sans état précédent`, () => {
+    const d = lifecycleData('v1', 1);
+    TestBed.configureTestingModule({ imports: [ScenarioWorkflowVersionWorkspaceComponent], providers: [
+      { provide: RobotScenarioWorkflowApiService, useValue: { getScenario: () => of(d.scenario),
+        getVersion: () => throwError(() => new RobotWorkflowHttpError(status, 'READ_ERROR', 'Erreur serveur')),
+        getProvenance: () => of(d.origin) } }
+    ] });
+    const fixture = TestBed.createComponent(ScenarioWorkflowVersionWorkspaceComponent);
+    fixture.componentRef.setInput('projectId', project.id); fixture.componentRef.setInput('scenarioId', d.scenario.id); fixture.componentRef.setInput('versionId', 'v1'); fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    equal(root.textContent?.includes('Accès refusé'), status === 401 || status === 403, 'refus uniquement si confirmé par HTTP');
+    assert(root.querySelector('[role="alert"]'), 'erreur explicite');
+    equal(root.querySelector('app-version-lifecycle'), null, 'aucune ancienne preuve');
+    fixture.destroy();
+  });
+}
+
+test('changement de version en cours de lecture : annulation et aucune ancienne preuve conservée', () => {
+  const d = lifecycleData('v1', 1), pending = new Subject<PersistedRobotScenarioVersion>();
+  TestBed.configureTestingModule({ imports: [ScenarioWorkflowVersionWorkspaceComponent], providers: [
+    { provide: RobotScenarioWorkflowApiService, useValue: { getScenario: () => of(d.scenario), getVersion: () => pending,
+      getProvenance: () => of(d.origin) } }
+  ] });
+  const fixture = TestBed.createComponent(ScenarioWorkflowVersionWorkspaceComponent);
+  fixture.componentRef.setInput('projectId', project.id); fixture.componentRef.setInput('scenarioId', d.scenario.id); fixture.componentRef.setInput('versionId', 'v1'); fixture.detectChanges();
+  equal(pending.observers.length, 1, 'première lecture en attente');
+  fixture.componentRef.setInput('versionId', 'v2'); fixture.detectChanges();
+  equal(pending.observers.length, 1, 'ancienne requête annulée');
+  equal(fixture.nativeElement.querySelector('app-version-lifecycle'), null, 'aucune preuve ancienne pendant chargement');
+  fixture.destroy(); equal(pending.observers.length, 0, 'destruction annule les lectures');
+});
+
+test('parcours compact : quatre boutons accessibles, états distincts et preuves hors du résumé visuel', () => {
+  const d = lifecycleData('compact', 2);
+  TestBed.configureTestingModule({ imports: [VersionLifecycleComponent] });
+  const fixture = TestBed.createComponent(VersionLifecycleComponent);
+  for (const [key, value] of Object.entries({ version: d.version, provenance: d.origin, audits: d.audits, operation: d.operation })) fixture.componentRef.setInput(key, value);
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const buttons = [...root.querySelectorAll<HTMLButtonElement>('.step-action')];
+  equal(buttons.length, 4, 'quatre étapes natives accessibles au clavier');
+  equal(buttons.map(b => b.querySelector('strong')?.textContent).join(' → '), 'Conception D6 → Validation métier → Préparation Robot → Publication V11', 'ordre compact');
+  assert(buttons.every(b => b.type === 'button' && b.tabIndex === 0 && b.getAttribute('aria-label')?.includes('V2')), 'libellés et accès clavier par version');
+  assert(buttons.every(b => b.textContent?.includes('Confirmé')), 'états confirmés par les preuves');
+  assert(!buttons.some(b => b.textContent?.includes('SHA-256')), 'empreintes accessibles dans les détails plutôt que dupliquées');
+  buttons[2].focus(); buttons[2].click(); fixture.detectChanges();
+  assert(buttons[2].classList.contains('selected'), 'étape sélectionnée visible');
+  const component = fixture.componentInstance;
+  equal(component.stateLabel('NOT_STARTED'), 'En attente', 'étape sans preuve achevée en attente');
+  equal(component.stateLabel('UNKNOWN'), 'Inconnu', 'absence de confirmation explicite');
+  fixture.componentRef.setInput('error', 'HTTP 500'); fixture.detectChanges();
+  equal(component.stateLabel('UNKNOWN'), 'Indisponible', 'lecture en erreur distinguée');
+  fixture.destroy();
+});
+
+test('dates françaises cohérentes avec fuseau explicite, sans altération des timestamps', () => {
+  const pipe = new FrenchDatePipe(), timestamp = '2026-10-29T12:10:05Z';
+  const displayed = pipe.transform(timestamp, 'UTC');
+  assert(displayed?.includes('29 oct. 2026') && displayed.includes('12:10:05') && /UTC|GMT/.test(displayed), 'format français, heure et fuseau');
+  equal(pipe.transform(null), null, 'aucune date inventée si absente');
+  equal(timestamp, '2026-10-29T12:10:05Z', 'timestamp inchangé');
+});
+
 let failures = 0;
 let skipped = 0;
 for (const { name, run, skipReason } of tests) {
   if (skipReason) { skipped++; console.log(`SKIP ${name} — ${skipReason}`); continue; }
-  try { await run(); console.log(`PASS ${name}`); }
+  try { TestBed.configureTestingModule({providers:[{provide:DeletionService,useValue:{eligibility:()=>of({name:'Élément',token:'stamp',allowed:false,blockers:['Preuves à conserver.']})}}]}); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); await run(); console.log(`PASS ${name}`); }
   catch (error) { failures++; console.error(`FAIL ${name}`, error); }
-  finally { TestBed.resetTestingModule(); }
+  finally { TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); }
 }
 dom.window.close();
 console.log(`D2 : ${tests.length} exécutés, ${tests.length - failures - skipped} réussis, ${failures} échoués, ${skipped} ignoré(s)`);

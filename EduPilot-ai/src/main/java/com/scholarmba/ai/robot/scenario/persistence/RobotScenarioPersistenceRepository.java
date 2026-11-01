@@ -46,6 +46,26 @@ public class RobotScenarioPersistenceRepository {
                 """, this::scenario, projectId);
     }
 
+    @Transactional
+    public void requireActiveScenario(UUID project, UUID scenario) {
+        jdbc.queryForList("SELECT id FROM edupilot_test.test_project WHERE id=? FOR UPDATE", project);
+        var statuses = jdbc.queryForList("SELECT status FROM edupilot_test.test_robot_scenario WHERE project_id=? AND id=? FOR UPDATE", String.class, project, scenario);
+        if (statuses.isEmpty()) throw new com.scholarmba.ai.robot.preview.PreviewException(404, "SCENARIO_NOT_FOUND");
+        if (!"ACTIVE".equals(statuses.get(0))) throw new com.scholarmba.ai.robot.preview.PreviewException(409, "SCENARIO_ARCHIVED");
+    }
+
+    private void requireActiveVersionParent(UUID project, UUID version) {
+        UUID scenario = findVersionById(project, version).orElseThrow(() ->
+                new com.scholarmba.ai.robot.preview.PreviewException(404, "SCENARIO_VERSION_NOT_FOUND")).scenarioId();
+        requireActiveScenario(project, scenario);
+    }
+
+    @Transactional
+    public Optional<StoredRobotScenarioVersion> markPublishedWhileActive(UUID project, UUID version, String reference, Instant at) {
+        requireActiveVersionParent(project, version);
+        return markPublished(project, version, reference, at);
+    }
+
     public Optional<StoredRobotScenario> archiveScenario(UUID projectId, UUID scenarioId) {
         int changed = jdbc.update("""
                 UPDATE edupilot_test.test_robot_scenario
@@ -78,17 +98,21 @@ public class RobotScenarioPersistenceRepository {
                                                         String businessDescription, String robotPlanJson,
                                                         String robotSource, String robotSourceSha256,
                                                         long catalogConfigurationVersion) {
+        // Keep the common project -> scenario lock order used by deletion and D6.
+        jdbc.queryForList("SELECT id FROM edupilot_test.test_project WHERE id=? FOR UPDATE", projectId);
         // Locking this parent row serializes all version allocations, including version 1.
         boolean locked = !jdbc.query("""
                 SELECT id FROM edupilot_test.test_robot_scenario
                  WHERE id = ? AND project_id = ? FOR UPDATE
                 """, (rs, row) -> rs.getObject(1, UUID.class), scenarioId, projectId).isEmpty();
         if (!locked) throw new IllegalArgumentException("Scenario Robot introuvable");
+        requireActiveScenario(projectId, scenarioId);
         // Re-read after acquiring the lock, so a concurrent committed version is visible.
         int versionNumber = jdbc.queryForObject("""
-                SELECT COALESCE(MAX(version_number), 0) + 1
-                  FROM edupilot_test.test_robot_scenario_version
-                 WHERE scenario_id = ? AND project_id = ?
+                UPDATE edupilot_test.test_robot_scenario
+                   SET last_version_number = last_version_number + 1
+                 WHERE id = ? AND project_id = ?
+                RETURNING last_version_number
                 """, Integer.class, scenarioId, projectId);
         return createVersion(id, scenarioId, projectId, versionNumber, businessDescription, robotPlanJson,
                 robotSource, robotSourceSha256, catalogConfigurationVersion);
@@ -157,8 +181,10 @@ public class RobotScenarioPersistenceRepository {
     }
 
     /** V6 durable claim made before external Runner I/O. Duplicate keys return the original claim. */
+    @Transactional
     public StoredRobotExecution claimExecution(UUID id, UUID scenarioVersionId, UUID projectId, UUID environmentId,
                                                String idempotencyKey, Instant queuedAt) {
+        requireActiveVersionParent(projectId, scenarioVersionId);
         jdbc.update("""
                 INSERT INTO edupilot_test.test_robot_execution
                     (id, scenario_version_id, project_id, environment_id, status, queued_at, idempotency_key)
@@ -168,8 +194,10 @@ public class RobotScenarioPersistenceRepository {
     }
 
     /** Creates the durable pre-Runner claim for an explicit replay and records its immutable origin. */
+    @Transactional
     public StoredRobotExecution claimReplayExecution(UUID id, UUID scenarioVersionId, UUID projectId, UUID environmentId,
                                                      UUID replayedFromExecutionId, String idempotencyKey, Instant queuedAt) {
+        requireActiveVersionParent(projectId, scenarioVersionId);
         jdbc.update("""
                 INSERT INTO edupilot_test.test_robot_execution
                     (id, scenario_version_id, project_id, environment_id, replayed_from_execution_id,

@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { Type } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -12,6 +13,7 @@ import { RobotWorkflowHttpError } from '../../core/services/robot-workflow-http'
 import { VersionExecutionPanelComponent } from './version-execution-panel.component';
 import { ExecutionDetailComponent } from './execution-detail.component';
 import { verifyReportBlob } from './verified-report';
+import { EXECUTION_REFRESH_TICKS } from './execution-tracking.service';
 import { BrowserDynamicTestingModule, platformBrowserDynamicTesting } from '@angular/platform-browser-dynamic/testing';
 import { TestEnvironment, TestProject } from '../../core/models/project.models';
 import { VersionedRobotExecution } from '../../core/models/versioned-robot-execution.models';
@@ -25,22 +27,23 @@ function test(name:string,run:()=>void|Promise<void>){tests.push({name,run});}
 function assert(value:unknown,message:string):asserts value{if(!value)throw new Error(message);}
 function equal(actual:unknown,expected:unknown,message:string){assert(Object.is(actual,expected),`${message}: ${String(actual)} !== ${String(expected)}`);}
 async function tick<T>(fixture?:ComponentFixture<T>){await new Promise<void>(resolve=>setTimeout(resolve,0));fixture?.detectChanges();}
-const project:TestProject={id:'p',technicalKey:'p',name:'Projet',description:null,applicationType:'WEB',active:true,robotConfigured:true,configurationVersion:1};
+const project:TestProject={id:'p',technicalKey:'p',name:'Projet',description:null,applicationType:'WEB',active:true,robotConfigured:true,projectRevision:1,configurationVersion:1};
 const env:TestEnvironment={id:'env',projectId:'p',code:'LOCAL',name:'Local',browserBaseUrl:'http://browser',runnerBaseUrl:'http://runner-secret',active:true};
 function execution(id='execution'):VersionedRobotExecution{return {id,projectId:'p',scenarioVersionId:'v',environmentId:'env',runnerExecutionId:'runner',status:'QUEUED',queuedAt:'2026-10-23T10:00:00Z',startedAt:null,finishedAt:null,exitCode:null,errorMessage:null,createdAt:'2026-10-23T10:00:00Z',updatedAt:'2026-10-23T10:00:00Z',replayedFromExecutionId:null};}
-async function mount<T>(component:Type<T>, api:Record<string,unknown>, environments:TestEnvironment[]=[env,{...env,id:'inactive',active:false},{...env,id:'foreign',projectId:'other'}],readOnly=false){
-  const project$=new BehaviorSubject<TestProject|undefined>(project),environment$=new BehaviorSubject<TestEnvironment|undefined>(env);
-  const projects$=new BehaviorSubject<TestProject[]>([project]);
-  const context={project$,projects$,environment$};
+async function mount<T>(component:Type<T>, api:Record<string,unknown>, environments:TestEnvironment[]=[env,{...env,id:'inactive',active:false},{...env,id:'foreign',projectId:'other'}],readOnly=false,cold=false){
+  const project$=new BehaviorSubject<TestProject|undefined>(cold?undefined:project),environment$=new BehaviorSubject<TestEnvironment|undefined>(env);
+  const projects$=new BehaviorSubject<TestProject[]>(cold?[]:[project]);
+  const context={project$,projects$,environment$,selectProject:(value:TestProject|undefined)=>project$.next(value)};
+  const refreshTicks=new Subject<number>();
   let environmentCalls=0;const envApi={listEnvironments:()=>{environmentCalls++;return of(environments);},getAdminToken:()=> 'test-token'};
   const paramMap=new BehaviorSubject(convertToParamMap({executionId:'execution'})),queryParamMap=new BehaviorSubject(convertToParamMap({projectId:'p'}));
-  TestBed.configureTestingModule({imports:[component],providers:[provideRouter([]),{provide:ProjectContextService,useValue:context},{provide:TestProjectService,useValue:envApi},{provide:VersionedRobotExecutionApiService,useValue:api},
+  TestBed.configureTestingModule({imports:[component],providers:[provideRouter([]),{provide:EXECUTION_REFRESH_TICKS,useValue:refreshTicks},{provide:ProjectContextService,useValue:context},{provide:TestProjectService,useValue:envApi},{provide:VersionedRobotExecutionApiService,useValue:api},
     {provide:ActivatedRoute,useValue:{paramMap,queryParamMap,snapshot:{paramMap:convertToParamMap({executionId:'execution'}),queryParamMap:convertToParamMap({projectId:'p'})}}}]});
   const fixture=TestBed.createComponent(component);if(component===VersionExecutionPanelComponent)fixture.componentRef.setInput('projectId','p'),fixture.componentRef.setInput('scenarioId','s'),fixture.componentRef.setInput('versionId','v'),fixture.componentRef.setInput('readOnly',readOnly);
-  fixture.detectChanges();await tick(fixture);return {fixture,context,envApi,environmentCalls:()=>environmentCalls,element:fixture.nativeElement as HTMLElement,text:()=>((fixture.nativeElement as HTMLElement).textContent??'')};
+  fixture.detectChanges();await tick(fixture);return {fixture,context,envApi,refreshTicks,paramMap,queryParamMap,environmentCalls:()=>environmentCalls,element:fixture.nativeElement as HTMLElement,text:()=>((fixture.nativeElement as HTMLElement).textContent??'')};
 }
 function chooseEnvironment(element: HTMLElement, id = env.id): void {
-  const select = element.querySelector('#run-environment') as HTMLSelectElement;
+  const select = element.querySelector('[id^="run-environment-"]') as HTMLSelectElement;
   select.value = id; select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 }
 
@@ -87,7 +90,7 @@ test('permission and V4 refusals remain server errors without a success receipt'
   for(const [status,code] of [[403,'PROJECT_PERMISSION_DENIED'],[409,'PROJECT_ROBOT_CATALOG_UNAVAILABLE']] as const){
     const api={listForScenario:()=>of([]),start:()=>new Observable<VersionedRobotExecution>(subscriber=>subscriber.error(new RobotWorkflowHttpError(status,code,code)))};
     const h=await mount(VersionExecutionPanelComponent,api);chooseEnvironment(h.element);h.fixture.detectChanges();(h.element.querySelector('input[type=checkbox]') as HTMLInputElement).click();h.fixture.detectChanges();
-    (h.element.querySelector('button') as HTMLButtonElement).click();await tick(h.fixture);assert(h.text().includes(code),`server error ${code} visible`);assert(!h.text().includes('Reçu serveur reçu'),'no success claimed');h.fixture.destroy();TestBed.resetTestingModule();
+    (h.element.querySelector('button') as HTMLButtonElement).click();await tick(h.fixture);assert(h.text().includes(code),`server error ${code} visible`);assert(!h.text().includes('Reçu serveur reçu'),'no success claimed');h.fixture.destroy();TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });
   }
 });
 test('project change clears prior execution receipts and blocks stale responses',async()=>{
@@ -121,7 +124,120 @@ test('report size and SHA-256 mismatch are rejected',async()=>{
   mismatch='';try{await verifyReportBlob(blob,{byteSize:blob.size,sha256:'0'.repeat(64)});}catch(e){mismatch=(e as Error).message;}equal(mismatch,'REPORT_DIGEST_MISMATCH','digest checked');
 });
 
+for(const statuses of [['RUNNING','PASSED'],['PASSED'],['FAILED'],['UNKNOWN']] as const){
+  test(`detail follows QUEUED -> ${statuses.join(' -> ')} and stops at the real terminal status`,async()=>{
+    let refreshes=0,reports=0;const options:unknown[]=[];
+    const metadata={id:'r',executionId:'execution',reportType:'OUTPUT_XML',fileReference:'opaque',sha256:'a'.repeat(64),byteSize:12,createdAt:'2026-10-29T12:10:09Z'};
+    const h=await mount(ExecutionDetailComponent,{
+      get:()=>of(execution()),reports:()=>{reports++;return of(refreshes===statuses.length?[metadata]:[]);},
+      refresh:(p:string,id:string,headers:unknown)=>{equal(p,'p','project retained');equal(id,'execution','execution retained');options.push(headers);
+        const status=statuses[refreshes++];return of({...execution(),status,exitCode:status==='PASSED'?0:status==='FAILED'?1:null});}
+    });
+    equal(refreshes,0,'GET alone does not refresh');
+    for(const status of statuses){h.refreshTicks.next(1);await tick(h.fixture);equal(h.fixture.componentInstance.execution?.status,status,'only received status rendered');}
+    h.refreshTicks.next(2);equal(refreshes,statuses.length,'no refresh after terminal');equal(reports,2,'metadata reloaded after terminal');
+    assert(h.text().includes('OUTPUT_XML'),'persisted metadata visible');
+    assert(options.every(o=>o === undefined),'no browser administrative credential on refresh');
+    h.fixture.destroy();
+  });
+}
+test('UNKNOWN reloaded from the server remains terminal without any refresh or launch',async()=>{
+  let calls=0;const h=await mount(ExecutionDetailComponent,{get:()=>of({...execution(),status:'UNKNOWN'}),reports:()=>of([]),refresh:()=>{calls++;return of(execution());}});
+  h.refreshTicks.next(1);equal(calls,0,'UNKNOWN never polled');assert(h.text().includes('UNKNOWN'),'server status retained');h.fixture.destroy();
+});
+test('tracking the launch receipt updates the panel without another start or replay',async()=>{
+  let starts=0,refreshes=0;const h=await mount(VersionExecutionPanelComponent,{
+    listForScenario:()=>of([]),start:()=>{starts++;return of(execution());},
+    refresh:()=>{refreshes++;return of({...execution(),status:'PASSED'});}
+  });
+  chooseEnvironment(h.element);h.fixture.componentInstance.confirmed=true;h.fixture.componentInstance.start();await tick(h.fixture);
+  assert(h.text().includes('QUEUED'),'queued receipt visible');h.refreshTicks.next(1);await tick(h.fixture);
+  assert(h.text().includes('PASSED'),'real terminal status visible');h.refreshTicks.next(2);
+  equal(starts,1,'only explicit start');equal(refreshes,1,'one refresh then stop');h.fixture.destroy();
+});
+test('detail reload resolves its linked project and execution from the URL after project loading',async()=>{
+  let gets=0;const h=await mount(ExecutionDetailComponent,{get:()=>{gets++;return of({...execution(),status:'PASSED'});},reports:()=>of([])},[env],false,true);
+  equal(gets,0,'no request without project context');h.context.projects$.next([project]);await tick(h.fixture);
+  equal(h.context.project$.value?.id,'p','linked project restored');assert(h.text().includes('PASSED'),'persisted status restored without launch');h.fixture.destroy();
+});
+for(const [status,code,message] of [[401,'ADMIN_TOKEN_INVALID','Authentification refusée'],[403,'PROJECT_PERMISSION_DENIED','Accès refusé par le serveur'],[404,'EXECUTION_NOT_FOUND','introuvable'],[500,'INTERNAL_ERROR','Opération indisponible'],[502,'RUNNER_UNAVAILABLE','Opération indisponible']] as const){
+  test(`HTTP ${status} while reading detail retains its actual diagnostic`,async()=>{
+    const h=await mount(ExecutionDetailComponent,{get:()=>new Observable(s=>s.error(new RobotWorkflowHttpError(status,code,'error'))),reports:()=>of([])});
+    assert(h.text().includes(message),'specific message');assert(h.text().includes(code),'server code retained');
+    if(status!==403)assert(!h.text().includes('Accès refusé'),'not a project denial');h.fixture.destroy();
+  });
+}
+test('report metadata denial cannot hide a readable execution or prevent tracking',async()=>{
+  let reports=0;const h=await mount(ExecutionDetailComponent,{
+    get:()=>of(execution()),reports:()=>{reports++;return reports===1?new Observable(s=>s.error(new RobotWorkflowHttpError(403,'PROJECT_PERMISSION_DENIED','denied'))):of([]);},
+    refresh:()=>of({...execution(),status:'PASSED'})
+  });
+  assert(h.text().includes('QUEUED'),'execution remains readable');assert(h.text().includes('Métadonnées des rapports : Accès refusé'),'report denial scoped to reports');
+  h.refreshTicks.next(1);await tick(h.fixture);assert(h.text().includes('PASSED'),'status updated despite metadata failure');equal(reports,2,'metadata fetched again at terminal');h.fixture.destroy();
+});
+test('refresh denial stops automatic retries and manual refresh can resume with existing credentials',async()=>{
+  let calls=0;const h=await mount(ExecutionDetailComponent,{
+    get:()=>of(execution()),reports:()=>of([]),refresh:(_p:string,_id:string,options?:{adminToken?:string})=>{
+      equal(options?.adminToken,undefined,'no browser administrative credential');calls++;
+      return calls===1?new Observable(s=>s.error(new RobotWorkflowHttpError(401,'ADMIN_TOKEN_INVALID','denied'))):of({...execution(),status:'PASSED'});
+    }
+  });
+  h.refreshTicks.next(1);await tick(h.fixture);h.refreshTicks.next(2);equal(calls,1,'no automatic retry after refusal');assert(h.text().includes('ADMIN_TOKEN_INVALID'),'actual code visible');
+  h.fixture.componentInstance.refresh();await tick(h.fixture);equal(calls,2,'explicit manual refresh');assert(h.text().includes('PASSED'),'manual status received');h.fixture.destroy();
+});
+test('tracking cancels on project change and ignores stale in-flight responses',async()=>{
+  const pending=new Subject<VersionedRobotExecution>();let calls=0;
+  const h=await mount(ExecutionDetailComponent,{get:()=>of(execution()),reports:()=>of([]),refresh:()=>{calls++;return pending;}});
+  h.refreshTicks.next(1);h.refreshTicks.next(2);equal(calls,1,'no overlapping refresh requests');h.context.project$.next({...project,id:'other'});
+  pending.next({...execution(),status:'PASSED'});pending.complete();h.refreshTicks.next(3);await tick(h.fixture);
+  equal(calls,1,'old subscription cancelled');assert(!h.text().includes('PASSED'),'stale response not rendered');h.fixture.destroy();
+});
+test('incoherent refresh receipt is rejected and bounded tracking preserves the last server state',async()=>{
+  const h=await mount(ExecutionDetailComponent,{get:()=>of(execution()),reports:()=>of([]),refresh:()=>of({...execution(),projectId:'other',status:'PASSED'})});
+  h.refreshTicks.next(1);await tick(h.fixture);assert(h.text().includes('EXECUTION_REFRESH_CONTEXT_MISMATCH'),'context mismatch disclosed');
+  equal(h.fixture.componentInstance.execution?.status,'QUEUED','no foreign transition');h.fixture.destroy();TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });
+  let calls=0;const bounded=await mount(ExecutionDetailComponent,{get:()=>of(execution()),reports:()=>of([]),refresh:()=>{calls++;return of(execution());}});
+  for(let i=0;i<160;i++)bounded.refreshTicks.next(i);await tick(bounded.fixture);
+  equal(calls,150,'bounded polling');equal(bounded.fixture.componentInstance.execution?.status,'QUEUED','no fabricated terminal status');
+  assert(bounded.text().includes('limite'),'manual continuation offered');bounded.fixture.destroy();
+});
+test('report downloads enforce persisted size and hash before creating a downloadable URL',async()=>{
+  const blob=new Blob(['<html>trusted report</html>'],{type:'text/html'});
+  const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('');
+  const metadata={id:'r',executionId:'execution',reportType:'REPORT_HTML' as const,fileReference:'opaque',sha256,byteSize:blob.size,createdAt:'2026-10-29T12:10:09Z'};
+  let downloads=0;const previousCreate=URL.createObjectURL,previousClick=dom.window.HTMLAnchorElement.prototype.click;
+  URL.createObjectURL=()=>{downloads++;return 'blob:test';};dom.window.HTMLAnchorElement.prototype.click=function(){};
+  try{
+    const h=await mount(ExecutionDetailComponent,{get:()=>of({...execution(),status:'PASSED'}),reports:()=>of([metadata]),getReport:()=>of(blob)});
+    await h.fixture.componentInstance.download({...metadata,byteSize:blob.size+1},'report.html');equal(downloads,0,'wrong size refused');assert(h.fixture.componentInstance.error.includes('REPORT_SIZE_MISMATCH'),'size diagnostic');
+    await h.fixture.componentInstance.download({...metadata,sha256:'0'.repeat(64)},'report.html');equal(downloads,0,'wrong digest refused');
+    await h.fixture.componentInstance.download(metadata,'report.html');equal(downloads,1,'verified report downloadable');
+    assert(!h.element.querySelector('iframe,script'),'report never rendered as HTML');h.fixture.destroy();
+  }finally{URL.createObjectURL=previousCreate;dom.window.HTMLAnchorElement.prototype.click=previousClick;}
+});
+
+for (const status of ['PASSED', 'UNKNOWN'] as const) {
+  test(`latest ${status} stays distinct from publication with version-scoped history and reports`, async () => {
+    let starts = 0;
+    const h = await mount(VersionExecutionPanelComponent, { listForScenario: () => of([
+      { ...execution('other-version'), scenarioVersionId: 'v2', status: 'PASSED', queuedAt: '2026-10-30T10:00:00Z' },
+      { ...execution('latest'), status, queuedAt: '2026-10-29T10:00:00Z' },
+      { ...execution('older'), status: 'FAILED' }]), start: () => { starts++; return of(execution()); } });
+    equal(h.element.querySelector('.execution-status')?.textContent, status, 'persisted status badge');
+    assert(!h.element.querySelector('.latest-version-execution')?.textContent?.includes('other-version'), 'no foreign version result');
+    assert(h.element.querySelector('.history-link')?.getAttribute('href')?.includes('versionId=v'), 'version scoped history');
+    assert(h.element.querySelector('.latest-version-execution a')?.getAttribute('href')?.includes('/execution-history/latest?'), 'report link uses latest execution');
+    equal(starts, 0, 'presentation does not launch Robot'); h.fixture.destroy();
+  });
+}
+test('PASSED diagnostic is preserved without an error label and dates are French', async () => {
+  const h = await mount(ExecutionDetailComponent, { get: () => of({ ...execution(), status: 'PASSED', exitCode: 0, errorMessage: 'Diagnostic conservé' }), reports: () => of([]) });
+  assert(h.element.querySelector('.runner-diagnostic')?.textContent?.includes('Diagnostic serveur : Diagnostic conservé'), 'diagnostic kept as information');
+  assert(!h.text().includes('Erreur :'), 'no successful execution presented as an error');
+  assert(h.text().includes('oct. 2026'), 'French date'); h.fixture.destroy();
+});
+
 let failures=0;
-for(const entry of tests){try{await entry.run();console.log(`PASS ${entry.name}`);}catch(error){failures++;console.error(`FAIL ${entry.name}`,error);}finally{TestBed.resetTestingModule();}}
+for(const entry of tests){try{TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); await entry.run();console.log(`PASS ${entry.name}`);}catch(error){failures++;console.error(`FAIL ${entry.name}`,error);}finally{TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });}}
 console.log(`D6 : ${tests.length} exécutés, ${tests.length-failures} réussis, ${failures} échoués, 0 ignoré`);
 if(failures)throw new Error(`${failures} test(s) D6 en échec`);

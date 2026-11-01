@@ -22,8 +22,12 @@ export class ProjectContextService {
     this.api.listProjects().subscribe((projects) => {
       if (generation !== this.projectLoadGeneration) return;
       this.projects$.next(projects);
+      // A URL consumer may select its project synchronously when this list arrives.
+      // Preserve that explicit selection instead of overwriting it with the fallback.
+      if (generation !== this.projectLoadGeneration) return;
       const active = projects.filter(item => item.active);
-      const selected = active.length === 1 ? active[0] : undefined;
+      const selected = active.find(item => item.id === this.project$.value?.id)
+        ?? (active.length === 1 ? active[0] : undefined);
       this.selectProject(selected);
     });
   }

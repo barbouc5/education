@@ -284,6 +284,6 @@ class ProjectRobotCatalogServiceTest {
     private TestProject project(UUID id, long version) {
         Instant now = Instant.now();
         return new TestProject(id, "project-" + id.toString().substring(0, 8), "Projet", null,
-                "WEB", true, false, version, now, now);
+                "WEB", true, false, version, 1, now, now);
     }
 }

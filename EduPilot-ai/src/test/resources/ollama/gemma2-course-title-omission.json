@@ -1,0 +1,1 @@
+{"intent":"Ouvrir la page des cours","preconditions":[],"steps":[{"action":"Ouvrir la page des cours","data":[],"assertion":"La page des cours est ouverte"}], "testData":[], "assertions": ["La page des cours est ouverte"], "ambiguities": [], "clarificationQuestions": [], "assumptions": [], "missingInformation": []}

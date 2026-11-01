@@ -3,6 +3,7 @@ package com.scholarmba.ai.project.controller;
 import com.scholarmba.ai.project.model.ProjectConfigurationException;
 import com.scholarmba.ai.project.model.ProjectConflictException;
 import com.scholarmba.ai.project.model.ProjectNotFoundException;
+import com.scholarmba.ai.project.model.ProjectRevisionConflictException;
 import com.scholarmba.ai.robot.preview.PreviewException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,9 +20,18 @@ public class TestProjectExceptionHandler {
     ResponseEntity<Map<String, String>> access(PreviewException exception) {
         return ResponseEntity.status(exception.status()).body(Map.of("code", exception.code(), "message", exception.code()));
     }
+    @ExceptionHandler(com.scholarmba.ai.project.model.ProjectTestEngineException.class)
+    ResponseEntity<Map<String, String>> engine(com.scholarmba.ai.project.model.ProjectTestEngineException exception) {
+        return error(HttpStatus.valueOf(exception.status()), exception.code(), exception.getMessage(), "testEngine");
+    }
     @ExceptionHandler(ProjectNotFoundException.class)
     ResponseEntity<Map<String, String>> notFound() {
         return error(HttpStatus.NOT_FOUND, "PROJECT_CONTEXT_NOT_FOUND", "Projet ou environnement introuvable");
+    }
+
+    @ExceptionHandler(ProjectRevisionConflictException.class)
+    ResponseEntity<Map<String, String>> staleProject(ProjectRevisionConflictException exception) {
+        return error(HttpStatus.CONFLICT, "PROJECT_REVISION_CONFLICT", exception.getMessage());
     }
 
     @ExceptionHandler(ProjectConfigurationException.class)

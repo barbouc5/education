@@ -63,11 +63,16 @@ public final class BusinessUnderstandingValidator {
             if (!requestInjection && containsPromptInjection(all))
                 issue("PROMPT_INJECTION", "intent", "Instruction non fiable détectée", issues);
         }
-        if (!requestInjection) validateOriginalRequest(businessRequest, issues, questions);
+        if (!requestInjection) {
+            validateOriginalRequest(businessRequest, issues, questions);
+            // Compare explicit requirements after structural/business checks, before any Robot mapping.
+            issues.addAll(BusinessRequirementCoverage.check(understanding, businessRequest));
+        }
         boolean unsafe = issues.stream().anyMatch(i -> "RAG_REFERENCE_LEAK".equals(i.code()) || "PROMPT_INJECTION".equals(i.code()));
         boolean incomplete = issues.stream().anyMatch(i -> switch (i.code()) {
             case "INTENT_REQUIRED", "STEPS_REQUIRED", "ASSERTIONS_REQUIRED", "STEP_ACTION_REQUIRED",
-                    "STEP_ASSERTION_REQUIRED", "AMBIGUITY", "MISSING_INFORMATION" -> true;
+                    "STEP_ASSERTION_REQUIRED", "AMBIGUITY", "MISSING_INFORMATION",
+                    "BUSINESS_REQUIREMENT_OMITTED", "BUSINESS_REQUIREMENT_AMBIGUOUS" -> true;
             default -> false;
         });
         // Mapping is deliberately absent here: a complete business request can still be unmappable to Robot.

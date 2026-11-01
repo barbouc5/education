@@ -92,3 +92,27 @@ log-test.html
 
 # Ollama diagnostic captures
 *ollama*capture*.json
+
+# Workstation-only Compose overlays and Spring configuration
+/docker-compose.*.override.local.yml
+**/application-local.properties
+!**/application-local.example.properties
+
+# Never version private signing-key files, including accidental copies
+**/*-private.der
+**/*-private.pem
+
+# Local image exports and unpacked Runner build artifacts
+/edupilot-certification-e2e.tar
+/edupilot-robot-runner-certification.tar
+/robot-runner-*.jar
+
+# Local screenshots/placeholders and ad hoc Robot output (kept on disk)
+/img.png
+/img_1.png
+/img_2.png
+/img_3.png
+/docs/Capture d'écran 2026-10-30 070822.png
+/output.xml
+/log.html
+/report.html

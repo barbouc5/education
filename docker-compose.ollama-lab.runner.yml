@@ -1,0 +1,76 @@
+# Temporary V4 bootstrap ONLY. Merge exclusively with docker-compose.ollama-lab.yml.
+# Requires human approval before up: the Docker socket grants host-daemon control.
+services:
+  ai:
+    environment:
+      EDUPILOT_LOCAL_CATALOG_PREPARATION_ENABLED: "true"
+      EDUPILOT_LOCAL_CATALOG_PREPARATION_DEMO_PROJECT_ID: 00000000-0000-0000-0000-000000000001
+      ROBOT_RUNNER_URL: http://robot-runner:8090
+      ROBOT_RUNNER_TOKEN: ${LAB_RUNNER_TOKEN:?provide a separate lab-only runner token}
+      # The verifier can take 60 seconds, plus container cleanup and signing.
+      ROBOT_RUNNER_READ_TIMEOUT: 90s
+    depends_on:
+      robot-runner:
+        condition: service_started
+
+  robot-runner:
+    image: edu-pilot-robot-runner-service:it
+    pull_policy: never
+    restart: "no"
+    hostname: edupilot-ollama-lab-runner
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ROBOT_RUNNER_BIND_ADDRESS: 0.0.0.0
+      ROBOT_RUNNER_PORT: 8090
+      ROBOT_RUNNER_TOKEN: ${LAB_RUNNER_TOKEN:?provide a separate lab-only runner token}
+      ROBOT_RUNNER_IMAGE: edupilot-robot-framework@sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_RUNNER_ID: edupilot-ollama-lab-runner
+      ROBOT_VERIFIER_VERSION: "1"
+      ROBOT_RUNNER_IMAGE_DIGEST: sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_RUNNER_SIGNING_KEY_ID: ollama-lab-ed25519-v1
+      ROBOT_RUNNER_SIGNING_PRIVATE_KEY_FILE: /run/secrets/runner-ed25519-private.der
+      ROBOT_CERTIFICATION_TTL: 15m
+      ROBOT_E2E_DIRECTORY: /robot/e2e
+      ROBOT_RESULTS_DIRECTORY: /robot/results
+      ROBOT_SUITES_VOLUME: edupilot-ollama-lab_suites
+      ROBOT_RESOURCES_VOLUME: edupilot-ollama-lab_runner_resources
+      ROBOT_RESULTS_VOLUME: edupilot-ollama-lab_runner_results
+      ROBOT_DOCKER_NETWORK: edupilot-ollama-lab_lab
+      ROBOT_BASE_URL: http://test-web
+      ROBOT_TIMEOUT: 5m
+      ROBOT_MAX_CONCURRENT_EXECUTIONS: 1
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./EduPilot-web/e2e/resources
+        target: /seed/resources
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./EduPilot-web/e2e/tests
+        target: /seed/tests
+        read_only: true
+        bind:
+          create_host_path: false
+      - suites:/robot/e2e/tests
+      - runner_resources:/robot/e2e/resources
+      - runner_results:/robot/results
+    secrets:
+      - source: lab_v4_private_key
+        target: runner-ed25519-private.der
+        mode: 0400
+    networks: [lab]
+
+volumes:
+  runner_resources:
+  runner_results:
+
+secrets:
+  lab_v4_private_key:
+    file: ./.edupilot-secrets/ollama-lab/integration/runner-ed25519-private.der

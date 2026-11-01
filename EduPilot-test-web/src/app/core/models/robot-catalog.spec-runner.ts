@@ -78,7 +78,7 @@ test('consultation n’envoie pas de jeton et encode le projectId', async () => 
   assert(http.options === undefined, 'jeton envoyé à tort sur GET');
 });
 
-test('mutation transmet jeton, version attendue et arguments atomiques', async () => {
+test('mutation sans jeton conserve version attendue et arguments atomiques', async () => {
   const http = new FakeHttp();
   const service = new ProjectRobotCatalogService(http as never, { getAdminToken: () => 'admin-token' } as never);
   await firstValueFrom(service.createKeyword('project-a', { resourceId: 'resource-a', name: 'Tester', businessDescription: null,
@@ -86,7 +86,7 @@ test('mutation transmet jeton, version attendue et arguments atomiques', async (
   equal(http.method, 'POST', 'méthode création');
   equal((http.body as { expectedConfigurationVersion: number }).expectedConfigurationVersion, 7, 'version transmise');
   const headers = (http.options as { headers: { get(name: string): string | null } }).headers;
-  equal(headers.get('X-EduPilot-Admin-Token'), 'admin-token', 'jeton mutation');
+  equal(headers?.get('X-EduPilot-Admin-Token') ?? null, null, 'aucun jeton navigateur');
 });
 
 test('préparation locale du catalogue est un POST dédié sans jeton administrateur navigateur', async () => {

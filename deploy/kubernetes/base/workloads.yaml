@@ -1,0 +1,533 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "ai"
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxSurge": 0,
+        "maxUnavailable": 1
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "edupilot-ai"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "edupilot-ai"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "edupilot-runtime",
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "ai",
+            "image": "registry.invalid/edupilot-ai:SET_ME",
+            "ports": [
+              {
+                "containerPort": 8082
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "cpu": "2",
+                "memory": "1Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8082
+              },
+              "periodSeconds": 5,
+              "failureThreshold": 120
+            },
+            "livenessProbe": {
+              "tcpSocket": {
+                "port": 8082
+              },
+              "periodSeconds": 15,
+              "failureThreshold": 3
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/v3/api-docs",
+                "port": 8082
+              },
+              "periodSeconds": 10,
+              "failureThreshold": 3
+            },
+            "volumeMounts": [
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "design",
+                "mountPath": "/run/secrets/design",
+                "readOnly": true
+              },
+              {
+                "name": "design-config",
+                "mountPath": "/run/config",
+                "readOnly": true
+              },
+              {
+                "name": "trust",
+                "mountPath": "/run/trust",
+                "readOnly": true
+              },
+              {
+                "name": "suites",
+                "mountPath": "/robot-suites"
+              }
+            ],
+            "envFrom": [
+              {
+                "configMapRef": {
+                  "name": "edupilot-runtime"
+                }
+              },
+              {
+                "secretRef": {
+                  "name": "edupilot-ai-connections"
+                }
+              }
+            ],
+            "env": [
+              {
+                "name": "ROBOT_CERTIFICATION_PUBLIC_KEY_FILE",
+                "value": "/run/trust/runner-ed25519-public.der"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "design",
+            "secret": {
+              "secretName": "edupilot-design-signing",
+              "defaultMode": 288
+            }
+          },
+          {
+            "name": "design-config",
+            "configMap": {
+              "name": "edupilot-signing-config"
+            }
+          },
+          {
+            "name": "trust",
+            "secret": {
+              "secretName": "edupilot-runner-trust",
+              "defaultMode": 288
+            }
+          },
+          {
+            "name": "suites",
+            "persistentVolumeClaim": {
+              "claimName": "edupilot-suites"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "api"
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxSurge": 0,
+        "maxUnavailable": 1
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "edupilot-api"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "edupilot-api"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "edupilot-runtime",
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "api",
+            "image": "registry.invalid/edupilot-api:SET_ME",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "cpu": "2",
+                "memory": "1Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 5,
+              "failureThreshold": 120
+            },
+            "livenessProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 15,
+              "failureThreshold": 3
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/api/eleves",
+                "port": 8080
+              },
+              "periodSeconds": 10,
+              "failureThreshold": 3
+            },
+            "volumeMounts": [
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ],
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "edupilot-api-connections"
+                }
+              }
+            ],
+            "env": [
+              {
+                "name": "SPRING_PROFILES_ACTIVE",
+                "value": "integration"
+              },
+              {
+                "name": "LOGGING_LEVEL_ORG_HIBERNATE_SQL",
+                "value": "WARN"
+              },
+              {
+                "name": "LOGGING_LEVEL_ORG_HIBERNATE_TYPE_DESCRIPTOR_SQL_BASICBINDER",
+                "value": "WARN"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          }
+        ]
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "web"
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxSurge": 0,
+        "maxUnavailable": 1
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "edupilot-web"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "edupilot-web"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "edupilot-runtime",
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "web",
+            "image": "registry.invalid/edupilot-web:SET_ME",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "32Mi"
+              },
+              "limits": {
+                "cpu": "2",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 5,
+              "failureThreshold": 120
+            },
+            "livenessProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 15,
+              "failureThreshold": 3
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/",
+                "port": 8080
+              },
+              "periodSeconds": 10,
+              "failureThreshold": 3
+            },
+            "volumeMounts": [
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "nginx",
+                "mountPath": "/run/config",
+                "readOnly": true
+              }
+            ],
+            "command": [
+              "/bin/sh",
+              "/run/config/start-nginx.sh"
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "nginx",
+            "configMap": {
+              "name": "edupilot-nginx"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "test-web"
+  },
+  "spec": {
+    "replicas": 1,
+    "revisionHistoryLimit": 3,
+    "strategy": {
+      "type": "RollingUpdate",
+      "rollingUpdate": {
+        "maxSurge": 0,
+        "maxUnavailable": 1
+      }
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "edupilot-test-web"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "edupilot-test-web"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "edupilot-runtime",
+        "automountServiceAccountToken": false,
+        "securityContext": {
+          "runAsNonRoot": true,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "test-web",
+            "image": "registry.invalid/edupilot-test-web:SET_ME",
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "32Mi"
+              },
+              "limits": {
+                "cpu": "2",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "startupProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 5,
+              "failureThreshold": 120
+            },
+            "livenessProbe": {
+              "tcpSocket": {
+                "port": 8080
+              },
+              "periodSeconds": 15,
+              "failureThreshold": 3
+            },
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/",
+                "port": 8080
+              },
+              "periodSeconds": 10,
+              "failureThreshold": 3
+            },
+            "volumeMounts": [
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "nginx",
+                "mountPath": "/run/config",
+                "readOnly": true
+              }
+            ],
+            "command": [
+              "/bin/sh",
+              "/run/config/start-nginx.sh"
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "nginx",
+            "configMap": {
+              "name": "edupilot-nginx"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

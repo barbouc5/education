@@ -5,13 +5,18 @@ import { RobotScenarioWorkflowApiService } from '../../core/services/robot-scena
 import { LocalWorkflowRequestOptions, RobotWorkflowHttpError } from '../../core/services/robot-workflow-http';
 import { validPreparation, validReview, validValidation } from './business-review.contract';
 import { ScenarioVersionMutationGate } from './scenario-version-mutation-gate';
+import { isPreparationAudits } from './scenario-publication.contract';
 
 export type ReviewOperation = 'idle' | 'pending' | 'confirmed' | 'ambiguous' | 'refused';
-/** Session-local receipts, never restored from source presence, status, or browser storage. */
+/** Receipts come only from server mutations or verified audit reads, never browser storage or source presence. */
 export class BusinessReviewSession {
   review?: ScenarioBusinessReview;
   confirmed = false;
   loading = false;
+  validationLoading = false;
+  validationLookupDone = false;
+  validationReused = false;
+  validationMessage = '';
   validation?: BusinessValidationReceipt;
   preparation?: SourcePreparationReceipt;
   sourceVersion?: PersistedRobotScenarioVersion;
@@ -28,8 +33,8 @@ export class BusinessReviewSession {
   constructor(private readonly api: RobotScenarioWorkflowApiService, readonly scenario: PersistedRobotScenario,
               readonly version: PersistedRobotScenarioVersion, private readonly newKey = () => crypto.randomUUID(),
               private readonly gate = new ScenarioVersionMutationGate()) {}
-  get busy(): boolean { return this.gate.busy || this.loading || this.validationState === 'pending' || this.preparationState === 'pending' || this.sourceLoading; }
-  get canValidate(): boolean { return !!this.review && !this.busy && !this.disposed && this.confirmed && this.validationState === 'idle'; }
+  get busy(): boolean { return this.gate.busy || this.loading || this.validationLoading || this.validationState === 'pending' || this.preparationState === 'pending' || this.sourceLoading; }
+  get canValidate(): boolean { return !!this.review && this.validationLookupDone && !this.busy && !this.disposed && this.confirmed && this.validationState === 'idle'; }
   get canPrepare(): boolean { return !!this.review && !!this.validation && !this.busy && !this.disposed && this.preparationState === 'idle'; }
   load(): void {
     if (this.busy || this.disposed) return;
@@ -41,7 +46,50 @@ export class BusinessReviewSession {
         if (!validReview(value, this.scenario, this.version)) { this.message = 'Contenu incomplet ou différent de la version affichée. Rechargez la page avant toute confirmation.'; return; }
         this.review = freeze(structuredClone(value));
       }, error: error => { if (this.current(revision)) { this.loading = false; this.message = describe(error); } },
-      complete: () => { if (this.current(revision)) { this.loading = false; if (!this.review && !this.message) this.message = 'Aucun contenu reçu. Aucune validation possible.'; } }
+      complete: () => {
+        if (!this.current(revision)) return;
+        this.loading = false;
+        if (this.review) this.loadPersistedValidation(revision);
+        else if (!this.message) this.message = 'Aucun contenu reçu. Aucune validation possible.';
+      }
+    }));
+  }
+  /** Part of the explicit content read. No approval or preparation is created by this GET. */
+  private loadPersistedValidation(revision: number): void {
+    const review = this.review!;
+    this.validationLoading = true;
+    this.requests.add(this.api.getPreparationAudits(review.projectId, review.scenarioId, review.versionId).subscribe({
+      next: audits => {
+        if (!this.current(revision)) return;
+        if (!isPreparationAudits(audits, review)) {
+          this.validationMessage = 'Audits absents ou incohérents. Relisez le contenu avant toute validation ou préparation.';
+          return;
+        }
+        const matching = audits.businessValidations.filter(v => validValidation(v, review, v.idempotencyKey));
+        // Preserve the existing preparation command when several approvals cover the same content.
+        const receipt = audits.sourcePreparation?.contentHash === review.contentHash
+          ? matching.find(v => v.id === audits.sourcePreparation!.validationId)
+          : matching.at(-1); // The server sorts audits by validation time, then identifier.
+        if (receipt) {
+          this.validation = freeze(structuredClone(receipt));
+          this.validationState = 'confirmed';
+          this.validationReused = true;
+        } else {
+          this.validationMessage = 'Aucune validation métier enregistrée ne correspond au contenu courant. Une confirmation explicite est nécessaire.';
+        }
+        this.validationLookupDone = true;
+      },
+      error: error => {
+        if (!this.current(revision)) return;
+        this.validationLoading = false;
+        this.validationMessage = `Validations enregistrées non vérifiées. Relisez le contenu avant toute nouvelle approbation. ${describe(error)}`;
+      },
+      complete: () => {
+        if (!this.current(revision)) return;
+        this.validationLoading = false;
+        if (!this.validationLookupDone && !this.validationMessage)
+          this.validationMessage = 'Aucun audit reçu. Relisez le contenu avant toute validation ou préparation.';
+      }
     }));
   }
   validate(options?: LocalWorkflowRequestOptions): void {
@@ -62,7 +110,7 @@ export class BusinessReviewSession {
       next: receipt => {
         if (!this.current(revision)) return;
         if (!validValidation(receipt, review, command.idempotencyKey)) { this.fail('validation', undefined); return; }
-        this.validation = freeze(structuredClone(receipt)); this.validationState = 'confirmed'; this.gate.release(this);
+        this.validation = freeze(structuredClone(receipt)); this.validationState = 'confirmed'; this.validationMessage = ''; this.gate.release(this);
       }, error: error => { if (this.current(revision)) this.fail('validation', error); },
       complete: () => { if (this.current(revision) && this.validationState === 'pending') this.fail('validation', undefined); }
     }));
@@ -120,6 +168,7 @@ export class BusinessReviewSession {
     this.gate.release(this);
     this.revision++; this.requests.unsubscribe(); this.requests = new Subscription();
     this.review = undefined; this.confirmed = false; this.validation = undefined; this.preparation = undefined; this.sourceVersion = undefined;
+    this.validationLoading = false; this.validationLookupDone = false; this.validationReused = false; this.validationMessage = '';
     this.validationCommand = undefined; this.preparationCommand = undefined; this.validationState = 'idle'; this.preparationState = 'idle';
     this.message = ''; this.sourceMessage = ''; this.sourceLoading = false;
   }

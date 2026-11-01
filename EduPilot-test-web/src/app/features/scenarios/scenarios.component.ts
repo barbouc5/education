@@ -1,3 +1,4 @@
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -17,7 +18,7 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
 @Component({
   selector: 'app-scenarios',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent],
+  imports: [CommonModule, FrenchDatePipe, FormsModule, PageHeaderComponent],
   template: `
     <app-page-header eyebrow="Tests fonctionnels" title="Générateur de scénarios Robot"
       subtitle="Décrivez en français le parcours métier à vérifier dans EduPilot.">
@@ -111,8 +112,8 @@ import { PageHeaderComponent } from '../../shared/ui/page-header.component';
       <dl class="execution-details">
         <div><dt>Identifiant</dt><dd>{{ currentExecution.id }}</dd></div>
         <div><dt>Fichier</dt><dd>{{ currentExecution.suite }}</dd></div>
-        <div *ngIf="currentExecution.startedAt"><dt>Début</dt><dd>{{ currentExecution.startedAt | date:'medium' }}</dd></div>
-        <div *ngIf="currentExecution.finishedAt"><dt>Fin</dt><dd>{{ currentExecution.finishedAt | date:'medium' }}</dd></div>
+        <div *ngIf="currentExecution.startedAt"><dt>Début</dt><dd>{{ currentExecution.startedAt | frenchDate }}</dd></div>
+        <div *ngIf="currentExecution.finishedAt"><dt>Fin</dt><dd>{{ currentExecution.finishedAt | frenchDate }}</dd></div>
         <div *ngIf="executionDuration !== null"><dt>Durée</dt><dd>{{ executionDuration }} s</dd></div>
         <div *ngIf="currentExecution.exitCode !== null"><dt>Code de sortie</dt><dd>{{ currentExecution.exitCode }}</dd></div>
       </dl>

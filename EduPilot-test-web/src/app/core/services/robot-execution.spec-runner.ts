@@ -11,7 +11,7 @@ import {
 } from '../models/robot-execution.models';
 import { RobotExecutionService, RobotExecutionServiceError } from './robot-execution.service';
 import { RobotExecutionTracker } from './robot-execution-tracker.service';
-import { normalizeProjectPayload } from './test-project.service';
+import { TestProjectService, normalizeProjectPayload } from './test-project.service';
 
 type Test = { name: string; run: () => void | Promise<void> };
 const tests: Test[] = [];
@@ -78,13 +78,43 @@ test('démarrage en cours et polling préviennent les doubles clics', () => {
 test('payload projet normalise les espaces sans ajouter de configuration Robot', () => {
   const payload = normalizeProjectPayload({
     technicalKey: ' application-a ', name: ' Application A ', description: ' ',
-    applicationType: ' WEB ', active: true, configurationVersion: 1
+    applicationType: ' WEB ', active: true, projectRevision: 1
   });
   equal(payload.technicalKey, 'application-a', 'identifiant technique non normalisé');
   equal(payload.name, 'Application A', 'nom non normalisé');
   equal(payload.description, null, 'description vide non normalisée');
   equal(payload.applicationType, 'WEB', 'type non normalisé');
   assert(!('robotConfigured' in payload), 'configuration Robot ajoutée au payload de création');
+});
+
+test('payload administratif exclut la configuration Robot même depuis un projet complet', () => {
+  const payload = normalizeProjectPayload({ technicalKey: 'demo', name: 'Demo', description: null,
+    applicationType: 'WEB', active: true, projectRevision: 9, configurationVersion: 4,
+    robotConfigured: true, id: 'p' } as Parameters<typeof normalizeProjectPayload>[0]);
+  equal(payload.projectRevision, 9, 'révision administrative');
+  assert(!('configurationVersion' in payload), 'version catalogue envoyée');
+  assert(!('robotConfigured' in payload), 'configuration Robot envoyée');
+  assert(!('id' in payload), 'identité envoyée dans le corps');
+});
+
+test('PUT projet conserve la révision et transmet le conflit sans répétition automatique', async () => {
+  let calls = 0;
+  let body: unknown;
+  const http = { put: (_url: string, value: unknown) => {
+    calls++; body = value;
+    return throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'PROJECT_REVISION_CONFLICT' } }));
+  } };
+  const service = new TestProjectService(http as never);
+  Object.defineProperty(service, 'getAdminToken', { value: () => 'fixture-admin-token' });
+  let failure: HttpErrorResponse | undefined;
+  try {
+    await firstValueFrom(service.updateProject('p', { technicalKey: 'demo', name: 'Demo', description: null,
+      applicationType: 'WEB', active: true, projectRevision: 9 }));
+  } catch (error) { failure = error as HttpErrorResponse; }
+  equal(calls, 1, 'répétition implicite');
+  equal((body as {projectRevision: number}).projectRevision, 9, 'révision envoyée');
+  equal(failure?.status, 409, 'statut masqué');
+  equal(failure?.error.code, 'PROJECT_REVISION_CONFLICT', 'code masqué');
 });
 
 test('POST démarre l’exécution via EduPilot-ai sans jeton Runner', async () => {

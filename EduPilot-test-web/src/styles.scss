@@ -1,3 +1,5 @@
+@use './styles/ui-foundations';
+
 :root {
   --color-bg-app: #f8f9fa;
   --color-surface: #fff;
@@ -6,11 +8,11 @@
   --color-text-secondary: #64748b;
   --color-accent-indigo: #6366f1;
   --color-status-success-bg: #d1fae5;
-  --color-status-success-text: #059669;
+  --color-status-success-text: #087443;
   --color-status-warning-bg: #fef3c7;
-  --color-status-warning-text: #b45309;
+  --color-status-warning-text: #805300;
   --color-status-danger-bg: #fee2e2;
-  --color-status-danger-text: #dc2626;
+  --color-status-danger-text: #b42318;
   --border-radius-lg: 16px;
   --box-shadow-soft: 0 4px 12px rgba(15, 23, 42, 0.07);
 }
@@ -28,16 +30,14 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   padding: 16px max(24px, calc((100vw - 1440px) / 2));
   border-bottom: 1px solid var(--color-border-separator);
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--color-surface);
 }
 .brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; color: #fff; background: var(--color-accent-indigo); font-weight: 800; }
@@ -49,8 +49,8 @@ nav a:hover, nav a.active { color: var(--color-accent-indigo); background: #eef2
 .coming-soon { cursor: not-allowed; opacity: 0.5; }
 .page { display: grid; gap: 18px; width: min(1440px, calc(100% - 48px)); margin: 0 auto; padding: 18px 0 40px; }
 .page-header { display: flex; justify-content: space-between; gap: 18px; padding: 22px 2px 8px; }
-.page-header h2 { margin: 6px 0 0; font-size: clamp(28px, 4vw, 46px); line-height: 1.05; }
-.page-header p, .eyebrow { margin: 0; color: var(--color-text-secondary); }
+.page-header h1 { margin: 6px 0 0; font-size: clamp(22px, 3vw, 28px); line-height: 1.25; }
+.page-header > div{display:grid;gap:8px}.page-header p, .eyebrow { margin: 0; color: var(--color-text-secondary); }
 .eyebrow { color: var(--color-accent-indigo); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .glass-panel { border: 1px solid var(--color-border-separator); border-radius: var(--border-radius-lg); background: var(--color-surface); box-shadow: var(--box-shadow-soft); }
 .action-button, .primary-button, .secondary-button {
@@ -99,3 +99,10 @@ nav a:hover, nav a.active { color: var(--color-accent-indigo); background: #eef2
   .workflow-disclosure .disclosure-content { padding: 15px; }
 }
 @media (max-width: 1000px) { .topbar { align-items: flex-start; flex-direction: column; } .page { width: min(100% - 28px, 1440px); } }
+
+/* Solid navigation stays in document flow: no overlay above filters or evidence. */
+.skip-link{position:absolute;left:16px;top:8px;transform:translateY(-160%);padding:10px 16px;border-radius:999px;color:#fff;background:#111;z-index:20}.skip-link:focus{transform:none;outline:var(--ui-focus);outline-offset:3px}
+.topbar{min-height:82px;gap:20px;padding-top:18px;padding-bottom:18px}.brand{flex:none}.brand strong{font-size:17px;letter-spacing:-.02em}.brand small{font-size:12px;margin-top:4px}.brand-mark{background:var(--color-accent-indigo);border-radius:12px;font-size:14px;letter-spacing:.02em;flex:none}
+.topbar nav{gap:6px}.topbar nav a{border:1px solid transparent;border-radius:999px;min-height:38px;display:inline-flex;align-items:center;font-size:14px;font-weight:600}.topbar nav a.active{border-color:#111;background:#111;color:#fff}.topbar nav a:focus-visible,.brand:focus-visible{outline:var(--ui-focus);outline-offset:3px}.coming-soon{opacity:1;color:var(--color-text-secondary);font-size:12px;border:1px dashed var(--color-border-separator);border-radius:999px}
+.page{max-width:1200px;min-width:0}.page>*:not(router-outlet){min-width:0}.page-header{padding:4px 0 18px;margin-bottom:18px;border-bottom:1px solid var(--color-border-separator)}
+@media(max-width:1000px){.topbar{padding-left:20px;padding-right:20px}.topbar nav{width:100%}.topbar nav a{font-size:13px;padding:8px 12px}.brand small{max-width:100%}}

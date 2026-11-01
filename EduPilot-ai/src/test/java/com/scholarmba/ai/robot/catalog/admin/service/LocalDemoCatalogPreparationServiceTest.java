@@ -127,6 +127,37 @@ class LocalDemoCatalogPreparationServiceTest {
     }
 
     @Test
+    void obsoleteValidationIsRevalidatedAtCurrentVersionBeforeCertificationAndActivation() {
+        var old = view(true, true);
+        var profile = old.profile();
+        var obsolete = new ProjectRobotCatalogAdminView(PROJECT, VERSION, true,
+                new AdminRobotProfile(PROJECT, profile.catalogVersion(), profile.testSetupKeyword(),
+                        profile.testTeardownKeyword(), true, true, VERSION - 1,
+                        profile.validatedAt(), profile.activatedAt()), List.of(), List.of());
+        when(read.load(PROJECT)).thenReturn(obsolete, view(true, false));
+        when(validation.validate(PROJECT)).thenReturn(valid());
+        when(read.catalog(PROJECT)).thenReturn(catalog());
+        when(generationCatalog.loadRequiredForGeneration(PROJECT))
+                .thenThrow(new ProjectRobotCatalogUnavailableException(
+                        "La validation ne correspond pas à la version courante", "CATALOG_VALIDATION_OBSOLETE", VERSION))
+                .thenReturn(mock(ProjectRobotCatalogSnapshot.class));
+
+        var result = service().prepare(PROJECT);
+
+        assertThat(result.status()).isEqualTo("READY");
+        assertThat(result.configurationVersion()).isEqualTo(VERSION);
+        var request = new com.scholarmba.ai.robot.catalog.admin.dto.VersionedCatalogRequest(VERSION);
+        var order = inOrder(admin, certification, physicalProof, generationCatalog);
+        order.verify(generationCatalog).loadRequiredForGeneration(PROJECT);
+        order.verify(admin).validate(PROJECT, request);
+        order.verify(certification).certify(PROJECT, VERSION);
+        order.verify(physicalProof).apply(PROJECT, VERSION);
+        order.verify(admin).activate(PROJECT, request);
+        order.verify(generationCatalog).loadRequiredForGeneration(PROJECT);
+        org.mockito.Mockito.verifyNoMoreInteractions(admin, certification, physicalProof);
+    }
+
+    @Test
     void logicalRevalidationAfterActivationRequiresExplicitTechnicalReactivation() {
         var old = view(true, true);
         var profile = old.profile();

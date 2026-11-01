@@ -76,6 +76,22 @@ class ScenarioPublicationServiceTest {
         verify(fixture.permissions).require(ACTOR, PROJECT, ProjectAuthorizationService.Permission.PUBLISH_SCENARIO);
         verify(fixture.validation, never()).catalog(any()); verify(publisher, times(1)).publishStable(any());
     }
+    @Test void archiveDuringPhysicalPublicationDoesNotCancelAdmittedOperation() {
+        doAnswer(i -> {
+            var result = i.callRealMethod();
+            var original = fixture.scenarios.findScenario(PROJECT, fixture.scenarioId).orElseThrow();
+            when(fixture.scenarios.findScenario(PROJECT, fixture.scenarioId)).thenReturn(Optional.of(
+                    new StoredRobotScenario(original.id(), original.projectId(), original.businessName(), RobotScenarioStatus.ARCHIVED,
+                            original.ownerUserId(), original.createdAt(), original.updatedAt())));
+            return result;
+        }).when(publisher).publishStable(any());
+        assertThat(publish().publicationStatus()).isEqualTo(RobotScenarioVersionPublicationStatus.PUBLISHED);
+    }
+    @Test void archivedScenarioCannotStartOrReplayAPublicationCommand() {
+        doThrow(new PreviewException(409,"SCENARIO_ARCHIVED")).when(fixture.scenarios).requireActiveScenario(PROJECT,fixture.scenarioId);
+        assertThatThrownBy(this::publish).hasMessage("SCENARIO_ARCHIVED");
+        verifyNoInteractions(publisher);assertThat(operation.get()).isNull();
+    }
     @Test void failedWriteRetainsReservationAndCanBeResumed() {
         doThrow(new com.scholarmba.ai.robot.exception.RobotSuitePublicationException("crash")).when(publisher).publishStable(any());
         assertThatThrownBy(this::publish).hasMessage("PUBLICATION_RECOVERABLE");

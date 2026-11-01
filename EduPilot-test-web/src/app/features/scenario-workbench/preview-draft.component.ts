@@ -1,3 +1,4 @@
+import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -7,7 +8,7 @@ import { TestProjectService } from '../../core/services/test-project.service';
 import { DraftCreationSession } from './draft-creation.state';
 
 @Component({
-  selector: 'app-preview-draft', standalone: true, imports: [FormsModule, RouterLink],
+  selector: 'app-preview-draft', standalone: true, imports: [SecurityActionDirective, FormsModule, RouterLink],
   template: `
     @if (session; as draft) {
       <section class="glass-panel draft-panel" aria-labelledby="draft-title">
@@ -21,7 +22,7 @@ import { DraftCreationSession } from './draft-creation.state';
             <textarea id="draft-description" name="businessDescription" required maxlength="4000" rows="4" [(ngModel)]="draft.description" [disabled]="draft.frozen" aria-describedby="draft-help"></textarea>
             <p id="draft-help">Nom : 1 à 160 caractères. Description : 1 à 4 000 caractères. Les champs ne peuvent pas être uniquement des espaces.</p>
             @if (!draft.frozen && draft.eligible) {
-              <button type="submit" class="primary-button" [disabled]="!draft.canCreate">Créer le brouillon</button>
+              <button type="submit" class="primary-button" [disabled]="!draft.canCreate" eduPilotAction="SCENARIO_CREATE" [securityProject]="projectId">Créer le brouillon</button>
             }
             @if (!draft.frozen && !draft.eligible) { <p>Cette preview a expiré. La création d’un brouillon est indisponible.</p> }
             @if (draft.state.kind === 'pending') { <p role="status">Création en cours… Aucune nouvelle demande ne sera envoyée automatiquement.</p> }
@@ -29,7 +30,7 @@ import { DraftCreationSession } from './draft-creation.state';
               <div role="alert"><p>{{ draft.state.message }}</p>
                 @if (draft.state.code) { <p>{{ draft.state.code }} (HTTP {{ draft.state.status }})</p> }
               </div>
-              @if (draft.canRepeat) { <button type="submit" class="secondary-button">Renvoyer exactement la même demande</button> }
+              @if (draft.canRepeat) { <button type="submit" class="secondary-button" eduPilotAction="SCENARIO_CREATE" [securityProject]="projectId">Renvoyer exactement la même demande</button> }
             }
             @if (draft.frozen) { <p>Les métadonnées sont figées pour préserver la répétition idempotente.</p> }
             @if (draft.state.kind === 'ambiguous') {
@@ -72,6 +73,6 @@ export class PreviewDraftComponent implements OnChanges, OnDestroy {
     }
     this.session.locallyExpired = this.expired;
   }
-  submit(): void { this.session?.submit({ adminToken: this.projects.getAdminToken() }); }
+  submit(): void { this.session?.submit(); }
   ngOnDestroy(): void { this.session?.dispose(); }
 }

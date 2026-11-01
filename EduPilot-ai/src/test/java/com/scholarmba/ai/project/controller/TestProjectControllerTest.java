@@ -41,11 +41,56 @@ class TestProjectControllerTest {
             ProjectRequest request = invocation.getArgument(0);
             Instant now = Instant.now();
             return new TestProject(UUID.randomUUID(), request.technicalKey(), request.name(), request.description(),
-                    request.applicationType(), request.active(), false, 1, now, now);
+                    request.applicationType(), request.active(), false, 1, 1, now, now);
         });
         mvc = MockMvcBuilders.standaloneSetup(new TestProjectController(service, access))
                 .setControllerAdvice(new TestProjectExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void updateReturnsIndependentRevisionsAndRejectsStaleAdministrativeRevision() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(service.updateProject(eq(id), any())).thenAnswer(invocation -> {
+            ProjectRequest request = invocation.getArgument(1);
+            if (!Long.valueOf(9).equals(request.projectRevision()))
+                throw new com.scholarmba.ai.project.model.ProjectRevisionConflictException();
+            Instant now = Instant.now();
+            return new TestProject(id, request.technicalKey(), request.name(), request.description(),
+                    request.applicationType(), request.active(), true, 4, 10, now, now);
+        });
+        String body = """
+                {"technicalKey":"demo","name":"Demo","applicationType":"WEB","active":true,"projectRevision":%d}
+                """;
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/test-projects/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted(9)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.configurationVersion").value(4))
+                .andExpect(jsonPath("$.projectRevision").value(10));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/test-projects/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content(body.formatted(8)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROJECT_REVISION_CONFLICT"));
+    }
+
+    @Test
+    void legacyPayloadCannotUseCatalogVersionAsAdministrativeRevision() throws Exception {
+        var repository = mock(com.scholarmba.ai.project.repository.TestProjectRepository.class);
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        when(repository.findById(id)).thenReturn(java.util.Optional.of(
+                new TestProject(id, "demo", "Demo", null, "WEB", true, true, 4, 1, now, now)));
+        var realService = new TestProjectService(repository,
+                mock(com.scholarmba.ai.project.repository.TestEnvironmentRepository.class),
+                new com.scholarmba.ai.project.service.EnvironmentUrlValidator("web"));
+        var realMvc = MockMvcBuilders.standaloneSetup(new TestProjectController(realService, access))
+                .setControllerAdvice(new TestProjectExceptionHandler()).build();
+        realMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/test-projects/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"technicalKey":"demo","name":"Demo","applicationType":"WEB","active":true,"configurationVersion":4}
+                                """))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROJECT_CONFIGURATION_INVALID"));
+        verify(repository).findById(id);
+        org.mockito.Mockito.verifyNoMoreInteractions(repository);
     }
 
     @Test
@@ -71,7 +116,7 @@ class TestProjectControllerTest {
                                   "description": "Projet créé depuis EduPilot-test-web",
                                   "applicationType": "WEB",
                                   "active": true,
-                                  "configurationVersion": 1
+                                  "projectRevision": 1
                                 }
                                 """))
                 .andExpect(status().isCreated())
@@ -91,7 +136,7 @@ class TestProjectControllerTest {
                                   "description": "",
                                   "applicationType": "WEB",
                                   "active": true,
-                                  "configurationVersion": 1
+                                  "projectRevision": 1
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
@@ -115,7 +160,7 @@ class TestProjectControllerTest {
                                   "description": "",
                                   "applicationType": "WEB",
                                   "active": true,
-                                  "configurationVersion": 1
+                                  "projectRevision": 1
                                 }
                                 """))
                 .andExpect(status().isConflict())

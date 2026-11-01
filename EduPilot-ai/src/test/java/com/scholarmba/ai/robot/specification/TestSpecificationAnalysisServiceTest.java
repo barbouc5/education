@@ -11,6 +11,9 @@ import com.scholarmba.ai.robot.RobotTestFixtures;
 import com.scholarmba.ai.robot.catalog.project.ProjectRobotCatalogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.UUID;
@@ -101,6 +104,109 @@ class TestSpecificationAnalysisServiceTest {
         String response = semantic("[\"/eleves\"]");
         when(ollama.generateJson(anyString())).thenReturn("```json\n" + response + "\n```");
         assertThat(service.analyze(projectId, "Ouvrir les élèves et vérifier leur titre").generationAllowed()).isTrue();
+    }
+
+    @Test void replaysCapturedGemmaOmissionAsABlockedGeneration() throws Exception {
+        // Real local gemma2:2b response captured during step 34.6; synthetic business input only.
+        String raw;
+        try (var input = getClass().getResourceAsStream("/ollama/gemma2-course-title-omission.json")) {
+            raw = new String(java.util.Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        when(ollama.generateJson(anyString())).thenReturn(raw);
+        var response = service.analyze(projectId, "Ouvrir la page des cours et vérifier que son titre est « Cours ».");
+        assertThat(response.generationAllowed()).isFalse();
+        assertThat(response.understandingStatus()).isEqualTo("INCOMPLETE");
+        assertThat(response.issues()).extracting(TestSpecificationIssue::code).contains("BUSINESS_REQUIREMENT_OMITTED");
+        assertThat(response.robotPlanAssembly().plan()).isNull();
+        verify(ollama, org.mockito.Mockito.times(1)).generateJson(anyString());
+    }
+
+    @Test void acceptsASingleBusinessUnderstandingObject() {
+        when(ollama.generateJson(anyString())).thenReturn(semantic("[\"/eleves\"]"));
+
+        TestSpecificationResponse response = service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage");
+
+        assertThat(response.understandingStatus()).isEqualTo("COMPLETE");
+        assertThat(response.generationAllowed()).isTrue();
+        assertThat(response.robotPlanAssembly().status()).isEqualTo(RobotPlanAssemblyStatus.ASSEMBLED);
+        assertThat(response.robotPlanAssembly().plan()).isNotNull();
+    }
+
+    @Test void rejectsTextAfterAnOtherwiseValidBusinessUnderstandingObject() {
+        when(ollama.generateJson(anyString())).thenReturn(semantic("[\"/eleves\"]") + "\nVoici une explication supplémentaire.");
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasCauseInstanceOf(JsonParseException.class);
+    }
+
+    @Test void rejectsASecondJsonObjectAfterAValidBusinessUnderstandingObject() {
+        when(ollama.generateJson(anyString())).thenReturn(semantic("[\"/eleves\"]") + "\n{\"extra\":true}");
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasCauseInstanceOf(com.fasterxml.jackson.databind.exc.MismatchedInputException.class);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"[]", "null", "true", "42", "\"explanation\""})
+    void rejectsOtherTrailingJsonValues(String suffix) {
+        when(ollama.generateJson(anyString())).thenReturn(semantic("[\"/eleves\"]") + "\n" + suffix);
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class);
+    }
+
+    @Test void rejectsMarkdownFollowedByExplanationsWithoutDiscardingOutsideText() {
+        String raw = "```json\n" + semantic("[\"/eleves\"]") + "\n```\nExplication supplémentaire.";
+        when(ollama.generateJson(anyString())).thenReturn(raw);
+
+        assertThat(TestSpecificationAnalysisService.normalizeJson(raw)).isEqualTo(raw);
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasCauseInstanceOf(JsonParseException.class);
+    }
+
+    @Test void rejectsAnArrayAtTheRootEvenWhenItsObjectMatchesTheBusinessSchema() {
+        when(ollama.generateJson(anyString())).thenReturn("[" + semantic("[\"/eleves\"]") + "]");
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasRootCauseMessage("Réponse JSON racine invalide");
+    }
+
+    @ParameterizedTest @NullAndEmptySource @ValueSource(strings = {" \n\t "})
+    void rejectsAnEmptyModelResponse(String raw) {
+        when(ollama.generateJson(anyString())).thenReturn(raw);
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class);
+    }
+
+    @Test void rejectsATruncatedBusinessObjectInsteadOfAcceptingAPartialPlan() {
+        String complete = semantic("[\"/eleves\"]");
+        when(ollama.generateJson(anyString())).thenReturn(complete.substring(0, complete.length() - 1));
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasCauseInstanceOf(JsonParseException.class);
+    }
+
+    @Test void keepsBusinessSchemaValidationSeparateFromValidJsonSyntax() {
+        when(ollama.generateJson(anyString())).thenReturn("{}");
+
+        TestSpecificationResponse response = service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage");
+
+        assertThat(response.generationAllowed()).isFalse();
+        assertThat(response.robotPlanAssembly().plan()).isNull();
+        assertThat(response.issues()).extracting(TestSpecificationIssue::code).contains("INTENT_REQUIRED", "STEPS_REQUIRED");
+    }
+
+    @Test void stillRejectsInvalidBusinessFieldTypesAfterMarkdownNormalization() {
+        when(ollama.generateJson(anyString())).thenReturn("```json\n" + semantic("{}").trim() + "\n```");
+
+        assertThatThrownBy(() -> service.analyze(projectId, "Ouvrir la page des élèves et vérifier son affichage"))
+                .isInstanceOf(MalformedOllamaResponseException.class)
+                .hasCauseInstanceOf(InvalidFormatException.class);
     }
 
     @Test void rejectsIncompleteJsonAsMalformedResponse() {

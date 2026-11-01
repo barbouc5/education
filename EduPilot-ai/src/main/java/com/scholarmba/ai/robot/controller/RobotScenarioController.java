@@ -32,6 +32,7 @@ public class RobotScenarioController {
         TestProjectService.ProjectEnvironmentContext context = projectService.resolveContext(
                 request.getProjectId(), request.getEnvironmentId(), true
         );
+        projectService.requireLocalPermission(context.project().id(), com.scholarmba.ai.project.security.ProjectAuthorizationService.Permission.CREATE_DRAFT);
         RobotScenarioGenerationResult result = generationService.generate(request.getScenario(), context.project().id());
         return GenerateRobotScenarioResponse.from(result, context.project().id(), context.environment().id(),
                 result.configurationVersion());

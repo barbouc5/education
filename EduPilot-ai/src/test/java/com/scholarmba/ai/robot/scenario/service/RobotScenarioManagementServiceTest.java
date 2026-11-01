@@ -46,10 +46,26 @@ class RobotScenarioManagementServiceTest {
         files = mock(RobotFileGenerator.class);
         publisher = mock(RobotSuitePublisher.class);
         when(projects.findById(PROJECT)).thenReturn(Optional.of(new TestProject(PROJECT, "edupilot", "EduPilot", null,
-                "ANGULAR_SPRING", true, true, 3, Instant.EPOCH, Instant.EPOCH)));
+                "ANGULAR_SPRING", true, true, 3, 1, Instant.EPOCH, Instant.EPOCH)));
         when(catalogs.loadRequiredForGeneration(PROJECT)).thenReturn(catalog);
         when(catalog.configurationVersion()).thenReturn(3L);
         service = new RobotScenarioManagementService(repository, projects, catalogs, plans, files, publisher, new ObjectMapper());
+    }
+
+    @Test void disposableDraftCannotBeArchivedInsteadOfDeleted() {
+        var scenario = scenario();
+        when(repository.findScenario(PROJECT,scenario.id())).thenReturn(Optional.of(scenario));
+        var policy=mock(com.scholarmba.ai.cleanup.DeletionService.class);service.setDeletion(policy);
+        when(policy.options(any())).thenReturn(new com.scholarmba.ai.cleanup.DeletionService.Options("Test","stamp",true,List.of(),false));
+        assertThatThrownBy(()->service.archive(PROJECT,scenario.id())).hasMessageContaining("supprimé définitivement");
+        verify(repository,never()).archiveScenario(any(),any());
+    }
+    @Test void archivedLegacyScenarioCannotPublishEvenIfAlreadyPublished() {
+        var scenario=scenario();
+        doThrow(new com.scholarmba.ai.robot.preview.PreviewException(409,"SCENARIO_ARCHIVED"))
+                .when(repository).requireActiveScenario(PROJECT,scenario.id());
+        assertThatThrownBy(()->service.publish(PROJECT,scenario.id(),UUID.randomUUID())).hasMessage("SCENARIO_ARCHIVED");
+        verifyNoInteractions(publisher);
     }
 
     @Test
@@ -136,6 +152,9 @@ class RobotScenarioManagementServiceTest {
         when(repository.findScenario(PROJECT, scenario.id())).thenReturn(Optional.of(scenario));
         when(repository.archiveScenario(PROJECT, scenario.id())).thenReturn(Optional.of(
                 new StoredRobotScenario(scenario.id(), PROJECT, "Cours", RobotScenarioStatus.ARCHIVED, null, Instant.EPOCH, Instant.EPOCH)));
+        var deletion = mock(com.scholarmba.ai.cleanup.DeletionService.class);
+        service.setDeletion(deletion);
+        when(deletion.options(any())).thenReturn(new com.scholarmba.ai.cleanup.DeletionService.Options("Test", "token", false, java.util.List.of("Validation"), true));
         assertThat(service.archive(PROJECT, scenario.id()).status()).isEqualTo(RobotScenarioStatus.ARCHIVED);
 
         StoredRobotScenarioVersion draft = version(scenario.id(), RobotScenarioVersionPublicationStatus.DRAFT, "source");
@@ -146,7 +165,7 @@ class RobotScenarioManagementServiceTest {
         StoredRobotScenarioVersion published = new StoredRobotScenarioVersion(draft.id(), scenario.id(), PROJECT, 1,
                 "Description", draft.robotPlanJson(), "source", hash("source"), 3,
                 RobotScenarioVersionPublicationStatus.PUBLISHED, "scenario-x.robot", Instant.EPOCH, Instant.EPOCH);
-        when(repository.markPublished(eq(PROJECT), eq(draft.id()), eq("scenario-x.robot"), any())).thenReturn(Optional.of(published));
+        when(repository.markPublishedWhileActive(eq(PROJECT), eq(draft.id()), eq("scenario-x.robot"), any())).thenReturn(Optional.of(published));
         assertThat(service.publish(PROJECT, scenario.id(), draft.id()).publicationStatus())
                 .isEqualTo(RobotScenarioVersionPublicationStatus.PUBLISHED);
     }

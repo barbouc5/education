@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: edupilot-runtime
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edupilot-runtime
+data:
+  SPRING_PROFILES_ACTIVE: integration
+  EDUPILOT_SECURITY_LOCAL_MOCK_ENABLED: "false"
+  EDUPILOT_SECURITY_LOCAL_MOCK_CREATOR_PROJECT_GRANTS_ENABLED: "false"
+  EDUPILOT_SECURITY_LOCAL_OPERATIONS: ""
+  EDUPILOT_SECURITY_SHARED_REQUIRED: "true"
+  EDUPILOT_LOCAL_CATALOG_PREPARATION_ENABLED: "false"
+  EDUPILOT_LOCAL_CATALOG_MAINTENANCE_ENABLED: "false"
+  SPRING_FLYWAY_VALIDATE_ON_MIGRATE: "true"
+  SPRING_FLYWAY_BASELINE_ON_MIGRATE: "false"
+  OLLAMA_MODEL: gemma2:2b
+  OLLAMA_DIAGNOSTIC_CAPTURE_FILE: ""
+  ROBOT_TESTS_DIRECTORY: /robot-suites
+  SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/config/design.properties
+  LOGGING_LEVEL_ROOT: INFO
+  LOGGING_LEVEL_ORG_HIBERNATE_SQL: WARN
+  LOGGING_LEVEL_ORG_HIBERNATE_TYPE_DESCRIPTOR_SQL_BASICBINDER: WARN
+  LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY: WARN
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edupilot-signing-config
+data:
+  design.properties: |
+    spring.config.import=configtree:/run/secrets/design/
+    edupilot.robot.deterministic-preview.required=true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai
+spec:
+  selector: {app: edupilot-ai}
+  ports: [{port: 8082, targetPort: 8082}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app: edupilot-api}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: {app: edupilot-web}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-web
+spec:
+  selector: {app: edupilot-test-web}
+  ports: [{port: 80, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: edupilot-ai-ingress
+spec:
+  podSelector: {matchLabels: {app: edupilot-ai}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: edupilot-test-web}}
+        - podSelector: {matchLabels: {app: edupilot-web}}
+        - podSelector: {matchLabels: {app: edupilot-deployment-check}}
+      ports: [{protocol: TCP, port: 8082}]

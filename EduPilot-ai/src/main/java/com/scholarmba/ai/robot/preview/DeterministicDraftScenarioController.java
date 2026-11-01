@@ -27,7 +27,7 @@ public class DeterministicDraftScenarioController {
         return drafts.create(projectId, body);
     }
 
-    private static void rejectIdentityHeaders(HttpServletRequest request) {
+    static void rejectIdentityHeaders(HttpServletRequest request) {
         for (String name : Collections.list(request.getHeaderNames())) {
             String lower = name.toLowerCase(Locale.ROOT);
             if (lower.startsWith("x-") && !lower.equals("x-edupilot-admin-token")

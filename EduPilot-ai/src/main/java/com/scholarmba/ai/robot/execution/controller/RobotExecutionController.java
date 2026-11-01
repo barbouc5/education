@@ -38,6 +38,7 @@ public class RobotExecutionController {
         TestProjectService.ProjectEnvironmentContext context = projectService.resolveContext(
                 request.getProjectId(), request.getEnvironmentId(), true
         );
+        projectService.requireLocalPermission(context.project().id(), com.scholarmba.ai.project.security.ProjectAuthorizationService.Permission.EXECUTE_SCENARIO);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(executionService.start(
                 request.getProjectId(), request.getSuite(), context.environment().runnerBaseUrl()
         ));

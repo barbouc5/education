@@ -72,7 +72,7 @@ import {
 
       <section aria-labelledby="detail-title">
         <h2 id="detail-title">Comparaison détaillée</h2>
-        <div class="table-scroll">
+        <div class="table-scroll ui-table-scroll" role="region" aria-label="Comparaison des données persistées" tabindex="0">
           <table>
             <thead><tr><th>Champ</th><th>Référence</th><th>Comparaison</th><th>État</th></tr></thead>
             <tbody>
@@ -90,7 +90,7 @@ import {
       <section aria-labelledby="reports-title">
         <h2 id="reports-title">Métadonnées des rapports</h2>
         <p class="hint">Ces informations attestent seulement que des métadonnées ont été enregistrées. Elles ne prouvent ni l’accès au fichier ni le résultat Robot.</p>
-        <div class="table-scroll">
+        <div class="table-scroll ui-table-scroll" role="region" aria-label="Comparaison des données persistées" tabindex="0">
           <table>
             <thead><tr><th>Rapport</th><th>Référence</th><th>Comparaison</th></tr></thead>
             <tbody><tr *ngFor="let row of reports(c)"><th>{{ row.label }}</th><td>{{ row.left }}</td><td>{{ row.right }}</td></tr></tbody>
@@ -113,7 +113,7 @@ import {
                   <dt>{{ row.label }}</dt>
                   <dd>
                     <code>{{ technicalValue(side.snapshot, row.key) }}</code>
-                    <button type="button" class="copy" [disabled]="!copyable(side.snapshot, row.key)"
+                    <button type="button" class="secondary-button copy" [disabled]="!copyable(side.snapshot, row.key)"
                       (click)="copy(technicalValue(side.snapshot, row.key))">Copier</button>
                   </dd>
                 </div>
@@ -122,7 +122,7 @@ import {
               <ul>
                 <li *ngFor="let report of side.snapshot.reports">
                   <strong>{{ report.reportType }}</strong><br><code>{{ report.sha256 }}</code>
-                  <button type="button" class="copy" (click)="copy(report.sha256)">Copier SHA-256</button>
+                  <button type="button" class="secondary-button copy" (click)="copy(report.sha256)">Copier SHA-256</button>
                 </li>
                 <li *ngIf="!side.snapshot.reports.length">Aucune métadonnée enregistrée.</li>
               </ul>
@@ -134,28 +134,28 @@ import {
     </section>
   `,
   styles: [`
-    :host { display: block; color: #1f2937; }
+    :host { display: block; color: var(--color-text-primary); }
     .back a { color: #155e75; font-weight: 600; }
-    .loading, .hint, .summary-intro { color: #52606d; }
+    .loading, .hint, .summary-intro { color: var(--color-text-secondary); }
     .error { border-left: 4px solid #b42318; background: #fef3f2; color: #7a271a; padding: 12px; }
     .execution-cards, .summary-grid, .technical-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .execution-card, .business-summary, .comparison > section { border: 1px solid #d7dee7; border-radius: 12px; background: #fff; padding: 20px; margin: 20px 0; box-shadow: 0 1px 2px #1018280d; }
+    .execution-card, .business-summary, .comparison > section { border: 1px solid var(--color-border-separator); border-radius: 12px; background: #fff; padding: 20px; margin: 20px 0; box-shadow: 0 1px 2px #1018280d; }
     .execution-card h2 { margin: 4px 0; font-size: 1.15rem; }
-    .eyebrow, .version { margin: 0; color: #52606d; font-size: .9rem; }
+    .eyebrow, .version { margin: 0; color: var(--color-text-secondary); font-size: .9rem; }
     .status { display: inline-block; padding: 6px 10px; border-radius: 999px; font-weight: 700; }
-    .status.success { color: #067647; background: #ecfdf3; }
-    .status.failure { color: #b42318; background: #fef3f2; }
+    .status.success { color: var(--color-status-success-text); background: var(--color-status-success-bg); }
+    .status.failure { color: var(--color-status-danger-text); background: var(--color-status-danger-bg); }
     .status.neutral { color: #344054; background: #f2f4f7; }
     .execution-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 0; }
     .execution-card dl div:last-child { grid-column: 1 / -1; }
-    dt { color: #52606d; font-size: .85rem; }
+    dt { color: var(--color-text-secondary); font-size: .85rem; }
     dd { margin: 3px 0 0; overflow-wrap: anywhere; }
     .summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 14px; }
-    .summary-grid article { border: 1px solid #d7dee7; border-radius: 8px; padding: 12px; }
+    .summary-grid article { border: 1px solid var(--color-border-separator); border-radius: 8px; padding: 12px; }
     .summary-grid h3 { margin: 0; font-size: .95rem; }
     .summary-grid p { margin: 8px 0; }
     .summary-grid .different { border-left: 4px solid #a15c00; background: #fff8eb; }
-    .summary-grid .unavailable { background: #f8fafc; color: #52606d; }
+    .summary-grid .unavailable { background: #f8fafc; color: var(--color-text-secondary); }
     .table-scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; min-width: 640px; }
     th, td { padding: 10px; border-bottom: 1px solid #d7dee7; text-align: left; vertical-align: top; overflow-wrap: anywhere; }

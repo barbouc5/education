@@ -116,6 +116,28 @@ class VersionedRobotExecutionServiceTest {
         verify(runner, never()).start(anyString(), anyString());
     }
 
+    @Test void obsoleteCatalogCannotReserveExecutionOrContactRunnerEvenWithReusedKey() {
+        var repository = mock(RobotScenarioPersistenceRepository.class);
+        var runner = mock(RobotRunnerClient.class);
+        var projects = mock(TestProjectService.class);
+        var gate = mock(ScenarioExecutionAdmissionService.class);
+        var failure = new com.scholarmba.ai.robot.exception.ProjectRobotCatalogUnavailableException(
+                "La validation ne correspond pas à la version courante", "CATALOG_VALIDATION_OBSOLETE", 8L);
+        when(repository.findVersionById(PROJECT, VERSION)).thenReturn(Optional.of(version(RobotScenarioVersionPublicationStatus.PUBLISHED)));
+        when(repository.hasDeterministicProvenance(PROJECT, VERSION)).thenReturn(true);
+        when(gate.admit(PROJECT, SCENARIO, VERSION)).thenThrow(failure);
+        var service = new VersionedRobotExecutionService(repository, projects, runner, mock(RobotSuitePublisher.class), gate);
+        UUID environmentId = UUID.randomUUID();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> service.start(PROJECT, SCENARIO, VERSION, environmentId, "same-key"))
+                    .isSameAs(failure);
+        }
+        verify(repository, never()).claimExecution(any(), any(), any(), any(), any(), any());
+        verify(repository, never()).findByIdempotencyKey(any(), any());
+        verify(repository, never()).markUnknown(any(), any(), any(), any());
+        verifyNoInteractions(runner, projects);
+    }
+
     @Test void rejectedAdmissionNeverCallsRunner() {
         var repository = mock(RobotScenarioPersistenceRepository.class);
         var runner = mock(RobotRunnerClient.class);

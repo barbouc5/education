@@ -28,6 +28,11 @@ public class TestProjectController {
 
     public TestProjectController(TestProjectService service, ProjectAccessGuard access) { this.service = service; this.access = access; }
 
+    @GetMapping("/test-engines")
+    public List<com.scholarmba.ai.project.dto.TestEngineResponse> testEngines() {
+        return service.listAvailableTestEngines();
+    }
+
     @GetMapping
     public List<ProjectResponse> list() {
         return service.listProjects().stream().map(ProjectResponse::from).toList();

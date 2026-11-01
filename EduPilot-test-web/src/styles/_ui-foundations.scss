@@ -1,0 +1,84 @@
+/* Shared presentation only. Native semantics, validators and event handlers stay on controls. */
+:root {
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-radius: 12px;
+  --ui-focus: 2px solid var(--color-accent-indigo);
+}
+
+.page :where(h1) { margin: 0 0 8px; font-size: clamp(22px, 3vw, 28px); line-height: 1.25; letter-spacing: -.025em; }
+.page :where(h2) { font-size: 20px; line-height: 1.35; }
+.page :where(h3) { font-size: 17px; line-height: 1.4; }
+.page :where(h4) { font-size: 14px; line-height: 1.5; }
+.page :where(p, li) { line-height: 1.55; }
+.page :where(a) { color: var(--color-accent-indigo); text-underline-offset: 3px; }
+/* Opt-in density: remove the stacked header padding/margin/separator without changing other pages. */
+.page-header.page-header--compact { padding: 2px 0 4px; margin: 0; border-bottom: 0; gap: 8px; }
+.page-header.page-header--compact > div { gap: 2px; min-width: 0; }
+.page-header.page-header--compact h1 { margin: 0; font-size: clamp(22px, 2.6vw, 26px); line-height: 1.25; }
+.page-header.page-header--compact p { font-size: 13px; line-height: 1.4; }
+.page-header.page-header--compact .eyebrow { font-size: 10px; font-weight: 650; line-height: 1.3; letter-spacing: .08em; color: var(--color-text-secondary); }
+.page :where(button) {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 38px; padding: 8px 14px; border: 1px solid var(--color-border-separator);
+  border-radius: 999px; background: var(--color-surface); color: var(--color-text-primary);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.page :where(button):hover:not(:disabled) { border-color: var(--color-text-secondary); }
+.page :where(button):disabled { opacity: .5; cursor: not-allowed; }
+/* Shared quiet actions: links keep navigation semantics, buttons keep action semantics. */
+.page .ghost-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 38px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: var(--color-text-secondary); font: inherit;
+  font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+.page .ghost-button:hover:not(:disabled) { background: var(--color-bg-app); border-color: var(--color-border-separator); color: var(--color-text-primary); }
+.page .ghost-button:focus-visible { outline: var(--ui-focus); outline-offset: 3px; }
+.page .ghost-button svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; }
+.page :where(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+  max-width: 100%; min-width: 0; min-height: 40px; padding: 10px 12px;
+  border: 1px solid var(--color-border-separator); border-radius: 10px;
+  background: var(--color-surface); color: var(--color-text-primary); font: inherit; font-size: 14px;
+}
+.page :where(textarea) { resize: vertical; line-height: 1.6; }
+.page :where(input[type=checkbox], input[type=radio]) { width: 17px; height: 17px; flex: none; accent-color: var(--color-accent-indigo); }
+.page :where(input, select, textarea):disabled { background: var(--color-bg-app); color: var(--color-text-secondary); cursor: not-allowed; }
+.page :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: var(--ui-focus); outline-offset: 3px;
+}
+.page :where([data-lifecycle-target]):focus { outline: var(--ui-focus); outline-offset: 4px; }
+.page :where(label) { font-size: 14px; }
+.page :where(pre) { padding: 14px; border: 1px solid var(--color-border-separator); border-radius: var(--ui-radius); background: var(--color-bg-app); max-width: 100%; overflow: auto; }
+.page :where(code) { overflow-wrap: anywhere; font-size: .9em; }
+.page :where(details) { border: 1px solid var(--color-border-separator); border-radius: var(--ui-radius); background: var(--color-surface); }
+.page :where(summary) { padding: 12px 14px; font-size: 14px; font-weight: 650; cursor: pointer; }
+.page :where(details > :not(summary)) { margin: 12px 14px; }
+.ui-panel { padding: 20px; border: 1px solid var(--color-border-separator); border-radius: var(--border-radius-lg); background: var(--color-surface); }
+.ui-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ui-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 14px; align-items: end; }
+.ui-field { display: grid; gap: 6px; color: var(--color-text-secondary); font-size: 13px; font-weight: 600; }
+.ui-field > :where(input, select, textarea) { width: 100%; color: var(--color-text-primary); }
+.ui-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--color-border-separator); border-radius: var(--ui-radius); margin: 16px 0; }
+.ui-table-scroll:focus-visible { outline: var(--ui-focus); outline-offset: 3px; }
+.page :where(table) { width: 100%; border-collapse: collapse; background: var(--color-surface); font-size: 13px; }
+.page :where(th, td) { padding: 12px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--color-border-separator); overflow-wrap: anywhere; }
+.page :where(th) { background: var(--color-bg-app); color: var(--color-text-secondary); font-size: 12px; font-weight: 650; }
+.page :where(tbody tr:last-child td) { border-bottom: 0; }
+.page :where(tbody tr:hover) { background: #f8fafc; }
+.ui-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 700; line-height: 1.3; background: #f1f1f1; color: #444; }
+.ui-badge[data-tone=success] { background: var(--color-status-success-bg); color: var(--color-status-success-text); }
+.ui-badge[data-tone=danger] { background: var(--color-status-danger-bg); color: var(--color-status-danger-text); }
+.ui-badge[data-tone=warning] { background: var(--color-status-warning-bg); color: var(--color-status-warning-text); }
+.ui-badge[data-tone=info] { background: #e8edf7; color: #34486f; }
+.ui-message { padding: 12px 16px; border: 1px solid var(--color-border-separator); border-left: 3px solid var(--color-accent-indigo); border-radius: 10px; background: #f4f5fa; color: #34486f; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ui-message[data-tone=danger] { border-left-color: var(--color-status-danger-text); background: var(--color-status-danger-bg); color: var(--color-status-danger-text); }
+.ui-message[data-tone=warning] { border-left-color: var(--color-status-warning-text); background: var(--color-status-warning-bg); color: var(--color-status-warning-text); }
+.ui-message[data-tone=success] { border-left-color: var(--color-status-success-text); background: var(--color-status-success-bg); color: var(--color-status-success-text); }
+.ui-state { display: flex; align-items: start; gap: 12px; padding: 20px; border: 1px dashed var(--color-border-separator); border-radius: var(--ui-radius); background: var(--color-bg-app); color: var(--color-text-secondary); font-size: 14px; }
+.ui-state p { margin: 5px 0 0; }.ui-state-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--color-surface); font-size: 20px; }
+@media(max-width:600px) { .ui-panel { padding: 14px; }.ui-filters { grid-template-columns: 1fr; }.ui-table-scroll { border-radius: 10px; } }
+@media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

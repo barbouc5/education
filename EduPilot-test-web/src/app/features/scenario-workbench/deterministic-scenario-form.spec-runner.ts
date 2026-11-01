@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -26,7 +27,7 @@ function equal(actual: unknown, expected: unknown, message: string): void {
 }
 
 const project: TestProject = { id: 'project-a', name: 'Projet A', technicalKey: 'projet-a', description: null,
-  applicationType: 'ANGULAR_SPRING', active: true, robotConfigured: true, configurationVersion: 7 };
+  applicationType: 'ANGULAR_SPRING', active: true, robotConfigured: true, projectRevision: 1, configurationVersion: 7 };
 const otherProject: TestProject = { ...project, id: 'project-b', name: 'Projet B', configurationVersion: 3 };
 const routeCapability: DeterministicCapability = { id: 'NAVIGATION', label: 'Ouvrir une page', description: 'Naviguer vers une page autorisée',
   parameters: [{ id: 'route', label: 'Page', type: 'ROUTE', required: true, maxLength: 32, allowedValues: ['/commandes'] }] };
@@ -90,7 +91,7 @@ test('charge un catalogue partiel par projet et propose uniquement les routes re
   const h = await harness();
   equal(h.backend.pending[0].request.method, 'GET', 'découverte GET');
   equal(h.backend.pending[0].request.url, '/api/test-projects/project-a/deterministic-capabilities', 'URL de découverte');
-  equal(h.backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), 'local-token', 'en-tête local existant');
+  equal(h.backend.pending[0].request.headers.get('X-EduPilot-Admin-Token'), null, 'aucun jeton navigateur');
   h.backend.respond(0, capabilities(project.id, [routeCapability, shellCapability])); await settle(h.fixture);
   assert(h.element.textContent?.includes('Ouvrir une page'), 'capacité partielle visible');
   assert(!h.element.textContent?.includes('Vérifier le titre'), 'capacité absente non inventée');
@@ -222,9 +223,9 @@ test('conserve un éventuel diagnostic V4 historique au DRAFT sans réessai ni r
 
 let failures = 0;
 for (const { name, run } of tests) {
-  try { await run(); console.log(`PASS ${name}`); }
+  try { TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); await run(); console.log(`PASS ${name}`); }
   catch (error) { failures++; console.error(`FAIL ${name}`, error); }
-  finally { TestBed.resetTestingModule(); }
+  finally { TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); }
 }
 dom.window.close();
 console.log(`P3.6 déterministe : ${tests.length} exécutés, ${tests.length - failures} réussis, ${failures} échoués`);

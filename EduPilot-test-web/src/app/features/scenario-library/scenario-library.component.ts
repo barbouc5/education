@@ -1,3 +1,4 @@
+import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,7 +15,7 @@ import { RobotScenarioWorkflowApiService } from '../../core/services/robot-scena
 import { versionReadError } from './scenario-version.component';
 
 @Component({
-  selector: 'app-scenario-library', standalone: true, imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent],
+  selector: 'app-scenario-library', standalone: true, imports: [SecurityActionDirective, CommonModule, FormsModule, RouterLink, PageHeaderComponent],
   template: `
   <app-page-header eyebrow="Patrimoine de tests" title="Scénarios versionnés" subtitle="Consultez l’historique et préparez localement une nouvelle version."></app-page-header>
   <p class="notice">Les mutations sont volontairement désactivées tant que l’authentification métier n’est pas disponible. Aucun jeton administrateur n’est utilisé par cette page.</p>
@@ -22,13 +23,13 @@ import { versionReadError } from './scenario-version.component';
   <section class="grid" *ngIf="project; else noProject"><aside class="panel"><h3>Scénarios</h3>
     <button *ngFor="let item of scenarios" type="button" (click)="select(item)" [class.selected]="item.id===selected?.id">{{ item.businessName }} <small>{{ item.status }}</small></button>
     <p *ngIf="!scenarios.length && !loading">Aucun scénario persistant pour ce projet.</p></aside>
-    <main class="panel" *ngIf="selected"><h3>{{ selected.businessName }}</h3><p>Versions</p>
+    <section class="panel" *ngIf="selected"><h3>{{ selected.businessName }}</h3><p>Versions</p>
       <div *ngFor="let v of versions"><button type="button" (click)="selectVersion(v)" [class.selected]="v.id===selectedVersion?.id">V{{v.versionNumber}} — {{v.publicationStatus}}</button>
         <a [routerLink]="['/scenario-library', selected.id, 'versions', v.id]" [queryParams]="{projectId: project.id}">Consulter la version V{{v.versionNumber}}</a></div>
       <article *ngIf="selectedVersion"><h4>Version {{ selectedVersion.versionNumber }}</h4><p>{{ selectedVersion.businessDescription }}</p>
         <pre>{{ selectedVersion.robotSource }}</pre>
         <p>Provenance : {{ provenance?.kind === 'HISTORICAL' ? 'Historique' : provenance?.kind === 'DETERMINISTIC' ? 'Déterministe' : 'Inconnue ou indisponible' }}.</p>
-        <button type="button" (click)="startDraft()" [disabled]="!canEditHistorical">Créer une nouvelle version</button>
+        <button type="button" eduPilotAction="SCENARIO_UPDATE" [securityProject]="project?.id" (click)="startDraft()" [disabled]="!canEditHistorical">Créer une nouvelle version</button>
       </article>
       <form *ngIf="draft" (ngSubmit)="prepareDraft()"><h4>Brouillon local depuis V{{ selectedVersion?.versionNumber }}</h4>
         <label>Description <textarea name="description" maxlength="4000" [(ngModel)]="draft.businessDescription"></textarea></label>
@@ -39,7 +40,7 @@ import { versionReadError } from './scenario-version.component';
         <button type="submit" [disabled]="!validDraft">Préparer la requête DRAFT</button>
         <p *ngIf="draftMessage">{{draftMessage}}</p>
       </form>
-    </main></section>
+    </section></section>
   <ng-template #noProject><p class="notice">Sélectionnez un projet actif.</p></ng-template>`,
   styles: [`.grid{display:grid;grid-template-columns:minmax(220px,1fr) 3fr;gap:16px}.panel{padding:18px;border:1px solid var(--color-border-separator);border-radius:12px}.panel button{display:block;width:100%;margin:6px 0;text-align:left}.selected{outline:2px solid var(--color-accent-indigo)}.notice{padding:12px;background:var(--color-status-warning-bg);color:var(--color-status-warning-text)}.error{color:var(--color-status-danger-text)}pre{max-height:280px;overflow:auto;white-space:pre-wrap}textarea{display:block;width:100%;min-height:90px}.step{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}@media(max-width:800px){.grid{grid-template-columns:1fr}}`]
 })

@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
 import { Type } from '@angular/core';
@@ -34,7 +35,7 @@ function assert(value: unknown, message: string): asserts value { if (!value) th
 function equal(actual: unknown, expected: unknown, message: string): void { assert(Object.is(actual, expected), `${message}: ${String(actual)} != ${String(expected)}`); }
 async function tick(fixture?: { detectChanges(): void }): Promise<void> { await new Promise<void>(r => setTimeout(r, 0)); fixture?.detectChanges(); }
 
-const project: TestProject = { id: 'p', name: 'Projet A', technicalKey: 'a', active: true, configurationVersion: 1, robotConfigured: true, applicationType: 'ANGULAR_SPRING', description: null };
+const project: TestProject = { id: 'p', name: 'Projet A', technicalKey: 'a', active: true, configurationVersion: 1, robotConfigured: true, projectRevision: 1, applicationType: 'ANGULAR_SPRING', description: null };
 const otherProject = { ...project, id: 'other', name: 'Projet B' };
 const assembly: AssembledRobotPlan = { status: 'ASSEMBLED', projectId: 'p', catalogConfigurationVersion: 1, registryVersion: 'registry', mappingRulesetVersion: 'rules',
   plan: { schemaVersion: '1.0', name: 'Élèves', steps: [{ keyword: 'Ouvrir', arguments: ['/eleves'] }] },
@@ -50,14 +51,19 @@ const draftReceipt = { scenarioId: 's', versionId: 'v', versionNumber: 1, public
 const allRequests: HttpRequest<unknown>[] = [];
 class Backend implements HttpBackend {
   pending: { request: HttpRequest<unknown>; observer: Subscriber<HttpEvent<unknown>>; cancelled: boolean }[] = [];
+  auditsBody?: unknown;
+  holdAudits = false;
   handle(request: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
     return new Observable(observer => {
       allRequests.push(request);
       // D5 archive reads have their own controlled contract suite; these fixtures have no audits or V11 operation.
       const match = request.url.match(/test-projects\/([^/]+)\/scenarios\/([^/]+)\/versions\/([^/]+)\/(preparation-audits|publication-operation)$/);
-      if (match && request.method === 'GET') {
+      if (match && request.method === 'GET' && !(match[4] === 'preparation-audits' && this.holdAudits)) {
         if (match[4] === 'preparation-audits') {
-          observer.next(new HttpResponse({status:200,body:{projectId:decodeURIComponent(match[1]),scenarioId:decodeURIComponent(match[2]),versionId:decodeURIComponent(match[3]),businessValidations:[],sourcePreparation:null}})); observer.complete();
+          const body = this.auditsBody === undefined
+            ? {projectId:decodeURIComponent(match[1]),scenarioId:decodeURIComponent(match[2]),versionId:decodeURIComponent(match[3]),businessValidations:[],sourcePreparation:null}
+            : this.auditsBody;
+          observer.next(new HttpResponse({status:200,body})); observer.complete();
         } else observer.error(new HttpErrorResponse({status:404,error:{code:'PUBLICATION_OPERATION_NOT_FOUND',message:'No operation'}}));
         return;
       }
@@ -144,7 +150,7 @@ test('confirmation explicite, hash et payload exact, clé stable et double clic'
   const req=h.backend.pending.at(-1)!.request, body=req.body as {expectedContentHash:string;idempotencyKey:string};
   equal(req.url,'/api/test-projects/p/scenarios/s/versions/v/business-validation','URL'); equal(req.method,'POST','méthode');
   equal(Object.keys(body).sort().join(','),'expectedContentHash,idempotencyKey','champs limités'); equal(body.expectedContentHash,hash,'hash présenté');
-  assert(/^[0-9a-f-]{36}$/.test(body.idempotencyKey),'clé aléatoire'); equal(req.headers.get('X-EduPilot-Admin-Token'),'local-test','auth locale existante');
+  assert(/^[0-9a-f-]{36}$/.test(body.idempotencyKey),'clé aléatoire'); equal(req.headers.get('X-EduPilot-Admin-Token'),null,'aucun jeton navigateur');
   assert(!h.text().includes('Validation métier confirmée'),'pas de succès optimiste');
 });
 test('reçu confirmé, aucune préparation implicite, source séparée, version DRAFT',async()=>{
@@ -248,7 +254,7 @@ test('lecture obsolète après changement de scénario ne restaure pas une confi
   assert(!h.text().includes('Contenu présenté pour approbation'),'ancien contenu ignoré');
 });
 test('rechargement après validation : aucun audit ni POST restauré',async()=>{
-  const h=await approved(); h.fixture.destroy(); TestBed.resetTestingModule(); const next=await screen();
+  const h=await approved(); h.fixture.destroy(); TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); const next=await screen();
   assert(next.child?.session,'nouvelle session'); assert(!next.child.session.validation&&!next.child.session.preparation,'aucun audit inféré');
   equal(next.backend.pending.length,3,'aucune mutation ou lecture D4 automatique'); assert(!next.element.querySelector('.prepare-source'),'pas de préparation sans reçu');
 });
@@ -317,7 +323,120 @@ for (const anomaly of ['version', 'project', 'snapshot', 'certification', 'mixed
   });
 }
 
+function persistedAudits(receipts = [validation('persisted-key')], source: SourcePreparationReceipt | null = null) {
+  return { projectId: 'p', scenarioId: 's', versionId: 'v', businessValidations: receipts, sourcePreparation: source };
+}
+function posts(h: Awaited<ReturnType<typeof screen>>): HttpRequest<unknown>[] {
+  return h.backend.pending.filter(p => p.request.method === 'POST').map(p => p.request);
+}
+async function loadWithAudits(body: unknown) {
+  const h = await screen(); assert(h.child?.session, 'session');
+  h.backend.auditsBody = body;
+  h.child.session.load(); h.backend.respond(logicalReview()); await tick(h.fixture);
+  return { ...h, child: h.child, session: h.child.session };
+}
+test('rechargement schéma 2 : réutilise le reçu persistant exact sans créer de nouvelle approbation', async () => {
+  const first = await approved(); const receipt = first.session.validation!;
+  first.fixture.destroy(); TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });
+  const h = await loadWithAudits(persistedAudits([receipt]));
+  assert(h.session.validationReused && h.session.canPrepare, 'approbation persistée réutilisable');
+  equal(JSON.stringify(h.session.validation), JSON.stringify(receipt), 'reçu serveur conservé sans fabrication');
+  assert(h.text().includes('déjà enregistrée et réutilisable'), 'état explicite');
+  assert(!h.element.querySelector('.validate-business'), 'pas de deuxième confirmation requise');
+  const button = h.element.querySelector('.prepare-source') as HTMLButtonElement;
+  assert(button && !button.disabled, 'préparation disponible après relecture');
+  h.session.confirmed = true; h.child.validate();
+  equal(posts(h).length, 0, 'aucun POST de validation malgré une tentative');
+  button.click(); button.click(); h.child.prepare();
+  equal(posts(h).length, 1, 'double clic : un seul POST');
+  equal(posts(h)[0].serializeBody(), JSON.stringify({ validationId: receipt.id, expectedContentHash: hash }), 'ID et empreinte persistés');
+  h.backend.respond(preparation()); await tick(h.fixture);
+  assert(h.session.preparation, 'préparation confirmée par le serveur');
+  assert(posts(h).every(r => r.url.endsWith('/robot-source')), 'aucune approbation, publication ou exécution');
+});
+test('plusieurs approbations : conserve celle de la préparation existante pour son idempotence', async () => {
+  const original = validation('original-key');
+  const newer = { ...validation('new-key'), id: 'new-approval', validatedAt: '2026-10-24T12:00:00Z' };
+  const h = await loadWithAudits(persistedAudits([original, newer], preparation()));
+  equal(h.session.validation?.id, original.id, 'validation liée à la préparation existante');
+  assert(!h.session.preparation, 'la lecture ne fabrique pas un succès du POST de préparation');
+  h.child.prepare(); h.backend.fail(504, 'TIMEOUT'); await tick(h.fixture);
+  const body = posts(h)[0].serializeBody();
+  h.child.repeatPreparation(); h.child.repeatPreparation();
+  equal(posts(h).length, 2, 'une seule répétition explicite');
+  equal(posts(h)[1].serializeBody(), body, 'commande idempotente identique');
+  h.backend.respond(preparation()); await tick(h.fixture);
+  assert(h.session.preparation, 'reçu récupéré');
+});
+test('sans préparation : sélectionne le dernier reçu compatible, pas une approbation obsolète plus récente', async () => {
+  const newer = { ...validation('new-key'), id: 'new-approval' };
+  const stale = { ...validation('stale-key'), id: 'stale-approval', contentHash: '0'.repeat(64) };
+  const h = await loadWithAudits(persistedAudits([validation('first-key'), newer, stale]));
+  equal(h.session.validation?.id, newer.id, 'dernière validation du contenu courant');
+  equal(posts(h).length, 0, 'lecture seule');
+});
+for (const kind of ['absent', 'stale']) {
+  test(`validation persistée ${kind} : préparation bloquée, confirmation métier explicite nécessaire`, async () => {
+    const receipts = kind === 'absent' ? [] : [{ ...validation('old-key'), contentHash: '0'.repeat(64) }];
+    const h = await loadWithAudits(persistedAudits(receipts));
+    assert(!h.session.validation && !h.session.canPrepare, 'aucune validation déduite');
+    assert(h.text().includes('Une confirmation explicite est nécessaire'), 'explication');
+    h.child.prepare(); h.child.validate(); equal(posts(h).length, 0, 'aucune mutation sans confirmation');
+    h.session.confirmed = true; assert(h.session.canValidate, 'parcours explicite conservé');
+    h.child.validate(); equal(posts(h).length, 1, 'validation uniquement sur demande');
+  });
+}
+for (const anomaly of ['project', 'scenario', 'version', 'envelope', 'duplicate', 'missing', 'link']) {
+  test(`audits persistés incohérents ${anomaly} : aucune validation ni préparation`, async () => {
+    const body = persistedAudits();
+    if (anomaly === 'project') body.businessValidations[0].projectId = 'other';
+    if (anomaly === 'scenario') body.businessValidations[0].scenarioId = 'other';
+    if (anomaly === 'version') body.businessValidations[0].versionId = 'other';
+    if (anomaly === 'envelope') body.projectId = 'other';
+    if (anomaly === 'duplicate') body.businessValidations.push(body.businessValidations[0]);
+    if (anomaly === 'link') body.sourcePreparation = { ...preparation(), validationId: 'missing' };
+    const h = await loadWithAudits(anomaly === 'missing' ? null : body);
+    h.session.confirmed = true; h.child.validate(); h.child.prepare();
+    assert(!h.session.canValidate && !h.session.canPrepare && !h.session.validationLookupDone, 'refus fermé');
+    equal(posts(h).length, 0, 'pas de nouvelle approbation pour masquer un audit invalide');
+  });
+}
+for (const status of [0, 403, 503]) {
+  test(`lecture des audits indisponible HTTP ${status} : pas de nouvelle approbation par défaut`, async () => {
+    const h = await screen(); assert(h.child?.session, 'session'); const s = h.child.session;
+    h.backend.holdAudits = true; s.load(); h.backend.respond(logicalReview()); await tick(h.fixture);
+    s.confirmed = true; h.child.validate(); h.child.prepare(); s.load();
+    assert(s.validationLoading && !s.canValidate && !s.canPrepare, 'lecture en cours sans double requête');
+    const request = h.backend.pending.at(-1)!.request;
+    equal(request.method, 'GET', 'lecture seule');
+    assert(request.url.endsWith('/preparation-audits') && request.body === null && request.headers.keys().length === 0, 'API existante sans identité cliente');
+    h.backend.fail(status, 'REQUEST_FAILED'); await tick(h.fixture);
+    assert(!s.validationLookupDone && !s.canValidate && !s.canPrepare, 'échec distinct de l’absence');
+    equal(posts(h).length, 0, 'aucun POST automatique');
+    s.load(); h.backend.respond(logicalReview()); await tick(h.fixture);
+    h.backend.respond(persistedAudits()); await tick(h.fixture);
+    assert(s.canPrepare && s.validationReused, 'relecture explicite récupère le reçu');
+  });
+}
+test('quitter pendant la lecture des audits ignore le reçu tardif', async () => {
+  const h = await screen(); assert(h.child?.session, 'session'); const s = h.child.session;
+  h.backend.holdAudits = true; s.load(); h.backend.respond(logicalReview()); await tick(h.fixture);
+  const index = h.backend.pending.length - 1;
+  h.fixture.destroy(); h.backend.respond(persistedAudits(), index);
+  assert(h.backend.pending[index].cancelled && !s.validation && !s.canPrepare, 'session abandonnée');
+  equal(posts(h).length, 0, 'aucune mutation');
+});
+for (const code of ['CATALOG_CERTIFICATION_MISSING', 'CATALOG_CERTIFICATION_EXPIRED', 'BUSINESS_VALIDATION_STALE']) {
+  test(`approbation réutilisée : refus serveur ${code} conservé`, async () => {
+    const h = await loadWithAudits(persistedAudits()); h.child.prepare();
+    h.backend.fail(409, code); await tick(h.fixture);
+    assert(!h.session.preparation && !h.session.canPrepare && h.text().includes(code), 'aucun succès ni contournement');
+    h.child.validate(); h.child.prepare();
+    equal(posts(h).length, 1, 'pas de nouvelle approbation ou de retry implicite');
+  });
+}
+
 let failures=0;
-for(const {name,run} of tests){try{await run();console.log(`PASS ${name}`);}catch(error){failures++;console.error(`FAIL ${name}`,error);}finally{TestBed.resetTestingModule();}}
+for(const {name,run} of tests){try{TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); await run();console.log(`PASS ${name}`);}catch(error){failures++;console.error(`FAIL ${name}`,error);}finally{TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });}}
 dom.window.close(); console.log(`D4 : ${tests.length} exécutés, ${tests.length-failures} réussis, ${failures} échoués, 0 ignoré`);
 if(failures)throw new Error(`${failures} test(s) D4 en échec`);

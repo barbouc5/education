@@ -1,3 +1,5 @@
+import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
 import { AfterViewChecked, Component, DoCheck, ElementRef, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -16,7 +18,7 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
 @Component({
   selector: 'app-scenario-workbench',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PageHeaderComponent, PreviewAnalysisComponent, PreviewDraftComponent],
+  imports: [SecurityActionDirective, CommonModule, FrenchDatePipe, FormsModule, RouterLink, PageHeaderComponent, PreviewAnalysisComponent, PreviewDraftComponent],
   template: `
     @if (!embedded) { <app-page-header eyebrow="Atelier de scénarios" title="Comprendre un scénario métier"
       subtitle="Décrivez votre besoin, puis examinez la compréhension IA et son assemblage Robot dans une même preview.">
@@ -48,7 +50,7 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
         @if (session.text.length > 0 && !session.validText) { Précisez la description pour respecter ces limites. }
       </p>
       <button type="submit" class="primary-button" [class.is-loading]="session.state.kind === 'loading'"
-        [disabled]="!session.canGenerate" [attr.aria-busy]="session.state.kind === 'loading'" [attr.aria-describedby]="session.state.kind === 'loading' ? 'workbench-loading' : 'workbench-scope-note'">
+        [disabled]="!session.canGenerate" [attr.aria-busy]="session.state.kind === 'loading'" [attr.aria-describedby]="session.state.kind === 'loading' ? 'workbench-loading' : 'workbench-scope-note'" eduPilotAction="SCENARIO_CREATE" [securityProject]="session.project?.id">
         {{ session.state.kind === 'loading' ? 'Analyse en cours…' : 'Demander une preview IA' }}
       </button>
       <p class="muted scope-note" id="workbench-scope-note">Cette étape prépare une preview. Elle ne crée pas de DRAFT et ne publie ni n’exécute de scénario.</p>
@@ -97,7 +99,7 @@ import { RobotPlanAssemblyResult } from '../../core/models/robot-specification.m
               <span class="parent-subtitle">
                 @if (preview; as receipt) {
                   {{ session.state.kind === 'expired' ? 'Expiration atteinte' : 'Expiration serveur' }} :
-                  <time [attr.datetime]="receipt.expiresAt">{{ receipt.expiresAt | date:'dd/MM/yyyy HH:mm:ss Z' }}</time>
+                  <time [attr.datetime]="receipt.expiresAt">{{ receipt.expiresAt | frenchDate }}</time>
                 } @else { Expiration serveur indisponible }
               </span>
             </span>
@@ -214,7 +216,7 @@ export class ScenarioWorkbenchComponent implements OnInit, OnDestroy, DoCheck, A
   generate(): void {
     if (!this.session.canGenerate) return;
     this.focusOutcome = true;
-    this.session.generate({ adminToken: this.projects.getAdminToken() });
+    this.session.generate();
   }
   get preview() {
     const state = this.session.state;

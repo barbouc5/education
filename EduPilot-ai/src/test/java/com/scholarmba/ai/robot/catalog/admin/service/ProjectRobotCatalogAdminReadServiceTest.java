@@ -105,6 +105,6 @@ class ProjectRobotCatalogAdminReadServiceTest {
 
     private TestProject project(UUID id, long version) {
         Instant now = Instant.now();
-        return new TestProject(id, "project", "Project", null, "WEB", true, false, version, now, now);
+        return new TestProject(id, "project", "Project", null, "WEB", true, false, version, 1, now, now);
     }
 }

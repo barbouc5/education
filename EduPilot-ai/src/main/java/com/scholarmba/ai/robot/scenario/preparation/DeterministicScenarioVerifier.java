@@ -56,11 +56,11 @@ public class DeterministicScenarioVerifier {
     public VerifiedDraft verify(UUID project, UUID scenarioId, UUID versionId) {
         // Same first locks as 6.3.5; the project lock serializes concurrent catalogue mutations.
         lock(project, scenarioId, versionId);
-        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.DRAFT, true);
+        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.DRAFT, true, false);
     }
     public VerifiedDraft verifyForBusiness(UUID project, UUID scenarioId, UUID versionId) {
         lock(project, scenarioId, versionId);
-        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.DRAFT, false);
+        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.DRAFT, false, false);
     }
     public void recheckBusinessCatalog(UUID project, VerifiedDraft draft) {
         if (draft.deterministicEvidence() != null && draft.deterministicEvidence().schemaVersion() == 2) {
@@ -72,19 +72,24 @@ public class DeterministicScenarioVerifier {
     /** Execution gate: same provenance and current V4 checks, but only for an immutable published version. */
     public VerifiedDraft verifyPublished(UUID project, UUID scenarioId, UUID versionId) {
         lock(project, scenarioId, versionId);
-        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.PUBLISHED, true);
+        return verifyLocked(project, scenarioId, versionId, RobotScenarioVersionPublicationStatus.PUBLISHED, true, false);
     }
     public void lock(UUID project, UUID scenarioId, UUID versionId) {
         validation.lock(project);
         preparation.lockScenarioAndVersion(project, scenarioId, versionId);
     }
+    /** Only used to finish an already persisted V11 reservation; never admits a new command. */
+    public VerifiedDraft verifyAdmittedPublication(UUID project, UUID scenario, UUID version) {
+        lock(project, scenario, version);
+        return verifyLocked(project, scenario, version, RobotScenarioVersionPublicationStatus.DRAFT, true, true);
+    }
     private VerifiedDraft verifyLocked(UUID project, UUID scenarioId, UUID versionId,
-                                       RobotScenarioVersionPublicationStatus requiredStatus, boolean technical) {
+                                       RobotScenarioVersionPublicationStatus requiredStatus, boolean technical, boolean alreadyAdmitted) {
         var scenario = scenarios.findScenario(project, scenarioId).orElseThrow(() -> error(404, "SCENARIO_NOT_FOUND"));
         var version = scenarios.findVersionById(project, versionId).orElseThrow(() -> error(404, "SCENARIO_VERSION_NOT_FOUND"));
         if (!version.scenarioId().equals(scenarioId) || !version.projectId().equals(project) || !scenario.projectId().equals(project))
             throw error(404, "SCENARIO_VERSION_NOT_FOUND");
-        if (scenario.status() != RobotScenarioStatus.ACTIVE) throw error(409, "SCENARIO_ARCHIVED");
+        if (!alreadyAdmitted && scenario.status() != RobotScenarioStatus.ACTIVE) throw error(409, "SCENARIO_ARCHIVED");
         if (version.publicationStatus() != requiredStatus) throw error(409,
                 requiredStatus == RobotScenarioVersionPublicationStatus.DRAFT
                         ? "SCENARIO_VERSION_NOT_DRAFT" : "SCENARIO_VERSION_NOT_PUBLISHED");

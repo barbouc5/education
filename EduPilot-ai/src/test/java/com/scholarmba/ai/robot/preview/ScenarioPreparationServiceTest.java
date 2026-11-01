@@ -55,6 +55,15 @@ class ScenarioPreparationServiceTest {
     BusinessValidation stubApproval() {
         var a = approve(); when(repository.validation(PROJECT, versionId, a.id())).thenReturn(Optional.of(new ValidationRow(a, CODEC.hash(a)))); return a;
     }
+    @Test void archivedScenarioRejectsBusinessValidationAndSourcePreparation() {
+        var approval=stubApproval();
+        when(scenarios.findScenario(PROJECT,scenarioId)).thenReturn(Optional.of(new StoredRobotScenario(
+                scenarioId,PROJECT,scenario.businessName(),RobotScenarioStatus.ARCHIVED,ACTOR.id(),Instant.EPOCH,Instant.EPOCH)));
+        clearInvocations(repository);
+        assertThatThrownBy(this::approve).hasMessage("SCENARIO_ARCHIVED");
+        assertThatThrownBy(()->sources.prepare(PROJECT,scenarioId,versionId,approval.id(),hash)).hasMessage("SCENARIO_ARCHIVED");
+        verify(repository,never()).insertValidation(any(),any());
+    }
     @Test void businessValidationPersistsActorAndIntegrityButDoesNotGenerateSource() {
         var approval = approve(); assertThat(approval.actor()).isEqualTo(ACTOR); assertThat(approval.contentHash()).isEqualTo(hash);
         verify(repository).insertValidation(approval, CODEC.hash(approval)); verifyNoInteractions(generator, certifications);
@@ -120,6 +129,64 @@ class ScenarioPreparationServiceTest {
         verify(permissions).require(ACTOR, PROJECT, PREPARE_ROBOT_SOURCE);
         assertThat(p.generatorVersion()).isEqualTo(ScenarioSourcePreparationService.GENERATOR_VERSION);
     }
+    BusinessValidation persistedApproval() {
+        var approval = new BusinessValidation(UUID.randomUUID(), PROJECT, scenarioId, versionId, hash, ACTOR,
+                "persisted-key", CODEC.hash(Map.of("projectId", PROJECT, "scenarioId", scenarioId, "versionId", versionId,
+                        "actor", ACTOR, "contentHash", hash)), Instant.EPOCH);
+        when(repository.validation(PROJECT, versionId, approval.id()))
+                .thenReturn(Optional.of(new ValidationRow(approval, CODEC.hash(approval))));
+        return approval;
+    }
+    @Test void aReloadedSessionPreparesFromPersistedApprovalWithoutCreatingAnotherValidation() {
+        var approval = persistedApproval();
+        var reloaded = new ScenarioSourcePreparationService(verifier, repository, generator, certifications, CODEC);
+        var receipt = reloaded.prepare(PROJECT, scenarioId, versionId, approval.id(), hash);
+        assertThat(receipt.validationId()).isEqualTo(approval.id());
+        assertThat(receipt.contentHash()).isEqualTo(hash);
+        verify(repository, never()).insertValidation(any(), any());
+        verify(repository, never()).validationByKey(any(), any(), any());
+        verify(repository).insertPreparation(receipt, CODEC.hash(receipt));
+    }
+    @ParameterizedTest @ValueSource(strings = {"project", "scenario", "version", "content"})
+    void persistedApprovalMustMatchTheEntireCurrentContentScope(String mismatch) {
+        var original = persistedApproval();
+        var other = new BusinessValidation(original.id(), mismatch.equals("project") ? UUID.randomUUID() : PROJECT,
+                mismatch.equals("scenario") ? UUID.randomUUID() : scenarioId,
+                mismatch.equals("version") ? UUID.randomUUID() : versionId,
+                mismatch.equals("content") ? "0".repeat(64) : hash,
+                ACTOR, original.idempotencyKey(), original.requestHash(), original.validatedAt());
+        when(repository.validation(PROJECT, versionId, original.id()))
+                .thenReturn(Optional.of(new ValidationRow(other, CODEC.hash(other))));
+        assertThatThrownBy(() -> sources.prepare(PROJECT, scenarioId, versionId, original.id(), hash))
+                .hasMessage("BUSINESS_VALIDATION_STALE");
+        verifyNoInteractions(generator);
+        verify(repository, never()).attachSource(any(), any(), any(), any());
+        verify(repository, never()).insertValidation(any(), any());
+    }
+    @Test void changedExpectedContentCannotPrepareFromPersistedApproval() {
+        var approval = persistedApproval();
+        assertThatThrownBy(() -> sources.prepare(PROJECT, scenarioId, versionId, approval.id(), "0".repeat(64)))
+                .hasMessage("SCENARIO_REVIEW_STALE");
+        verifyNoInteractions(generator);
+        verify(repository, never()).attachSource(any(), any(), any(), any());
+    }
+    @Test void repeatedPreparationWithThePersistedApprovalReturnsTheSameReceiptWithoutWrites() {
+        var approval = persistedApproval();
+        var first = sources.prepare(PROJECT, scenarioId, versionId, approval.id(), hash);
+        var source = new RobotFileGenerator(new RobotPlanValidator()).generate(ASSEMBLY.plan(), CATALOG).robotSource();
+        when(repository.preparation(PROJECT, versionId)).thenReturn(Optional.of(new PreparationRow(first, CODEC.hash(first))));
+        when(scenarios.findVersionById(PROJECT, versionId)).thenReturn(Optional.of(new StoredRobotScenarioVersion(
+                version.id(), version.scenarioId(), version.projectId(), version.versionNumber(), version.businessDescription(),
+                version.robotPlanJson(), source, first.sourceSha256(), version.catalogConfigurationVersion(),
+                version.publicationStatus(), null, null, version.createdAt())));
+        clearInvocations(repository);
+        var repeated = new ScenarioSourcePreparationService(verifier, repository, generator, certifications, CODEC)
+                .prepare(PROJECT, scenarioId, versionId, approval.id(), hash);
+        assertThat(repeated).isEqualTo(first);
+        verify(repository, never()).attachSource(any(), any(), any(), any());
+        verify(repository, never()).insertPreparation(any(), any());
+        verify(repository, never()).insertValidation(any(), any());
+    }
     @Test void unicodeHashIsOnBytesWithoutJsonQuotingOrNewlineNormalization() {
         byte[] bytes = "\u00e9\r\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(bytes).hasSize(4);
@@ -136,8 +203,9 @@ class ScenarioPreparationServiceTest {
         assertThatThrownBy(() -> sources.prepare(PROJECT, scenarioId, versionId, a.id(), hash)).hasMessage("PROJECT_PERMISSION_DENIED");
         verifyNoInteractions(generator); verify(repository, never()).attachSource(any(), any(), any(), any());
     }
-    @Test void v4FailureStopsGeneration() {
-        var a = stubApproval(); when(validation.catalog(PROJECT)).thenThrow(new ProjectRobotCatalogUnavailableException("expired", "CATALOG_CERTIFICATION_EXPIRED"));
+    @ParameterizedTest @ValueSource(strings = {"CATALOG_CERTIFICATION_MISSING", "CATALOG_CERTIFICATION_EXPIRED"})
+    void v4FailureStopsGeneration(String status) {
+        var a = persistedApproval(); when(validation.catalog(PROJECT)).thenThrow(new ProjectRobotCatalogUnavailableException("unavailable", status));
         assertThatThrownBy(() -> sources.prepare(PROJECT, scenarioId, versionId, a.id(), hash)).isInstanceOf(ProjectRobotCatalogUnavailableException.class);
         verifyNoInteractions(generator); verify(repository, never()).attachSource(any(), any(), any(), any());
     }

@@ -137,7 +137,9 @@ class RobotSuitePublisherTest {
         RobotSuitePublisher publisher = publisher(temporaryDirectory);
 
         for (String name : new String[]{"../scenario.robot", "sub/scenario.robot", "C:\\scenario.robot",
-                temporaryDirectory.resolve("scenario.robot").toString(), "scenario.txt", "Scenario.robot"}) {
+                temporaryDirectory.resolve("scenario.robot").toString(), "scenario.txt", "Scenario.robot",
+                "../«cours».robot", "«cours».robot", "“cours”.robot", "vérifier.robot", "sub\\scenario.robot",
+                "scenario.robot\n", "scenario\u0000.robot"}) {
             assertThatThrownBy(() -> publisher.publish(generated(name)))
                     .isInstanceOf(RobotSuitePublicationException.class);
         }

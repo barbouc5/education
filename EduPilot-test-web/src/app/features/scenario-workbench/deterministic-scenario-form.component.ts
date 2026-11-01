@@ -1,3 +1,5 @@
+import { SecurityActionDirective } from '../../shared/ui/security-action.directive';
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -16,7 +18,7 @@ interface FormStep { capability: string; parameters: Record<string, string>; }
 type RequestState = 'idle' | 'loading' | 'ready' | 'error';
 
 @Component({
-  selector: 'app-deterministic-scenario-form', standalone: true, imports: [CommonModule, FormsModule],
+  selector: 'app-deterministic-scenario-form', standalone: true, imports: [SecurityActionDirective, CommonModule, FrenchDatePipe, FormsModule],
   template: `
     <section class="deterministic-form" aria-labelledby="deterministic-form-title">
       <h3 id="deterministic-form-title">Construire un scénario sans IA</h3>
@@ -93,7 +95,7 @@ type RequestState = 'idle' | 'loading' | 'ready' | 'error';
               </ul>
             }
             <div class="preview-actions">
-              <button type="submit" class="primary-button" [disabled]="!canRequestPreview">
+              <button type="submit" class="primary-button" [disabled]="!canRequestPreview" eduPilotAction="SCENARIO_CREATE" [securityProject]="project?.id">
                 {{ previewState === 'loading' ? 'Génération en cours…' : 'Générer la Preview déterministe' }}
               </button>
               @if (previewState === 'loading') { <span role="status">La réponse sera ignorée si le projet ou les étapes changent.</span> }
@@ -106,7 +108,7 @@ type RequestState = 'idle' | 'loading' | 'ready' | 'error';
           <section class="preview-result" aria-labelledby="deterministic-preview-title">
             <header><div><h4 id="deterministic-preview-title">Preview déterministe</h4>
               <p>Validation : <strong>{{ result.validation.status }}</strong> · Assemblage : <strong>{{ result.assembly.status }}</strong></p>
-              <p>Expiration serveur : {{ result.expiresAt | date:'medium' }}</p></div>
+              <p>Expiration serveur : {{ result.expiresAt | frenchDate }}</p></div>
               <span class="status-badge">{{ result.generationMode }}</span></header>
             <h5>Étapes métier assemblées</h5>
             <ol class="preview-steps">
@@ -135,7 +137,7 @@ type RequestState = 'idle' | 'loading' | 'ready' | 'error';
                 <label><input type="checkbox" [disabled]="draftPending || definitionFrozen" [(ngModel)]="draftConfirmed" name="confirm-draft">
                   Je confirme la création explicite d’un DRAFT versionné.</label>
                 @if (!description.trim()) { <small>Sans description, le nom du scénario sera repris comme description du DRAFT.</small> }
-                <button type="button" class="primary-button" [disabled]="!canCreateDraft" (click)="createDraft()">
+                <button type="button" class="primary-button" [disabled]="!canCreateDraft" (click)="createDraft()" eduPilotAction="SCENARIO_CREATE" [securityProject]="project?.id">
                   {{ draftPending ? 'Création en cours…' : definitionFrozen && draftError ? 'Réessayer la même demande' : 'Créer le DRAFT' }}
                 </button>
               </div>
@@ -243,7 +245,7 @@ export class DeterministicScenarioFormComponent implements OnChanges, OnDestroy 
     if (!this.project?.active) { this.capabilityState = 'idle'; return; }
     const projectId = this.project.id;
     this.capabilityState = 'loading';
-    this.capabilityRequest = this.api.capabilities(projectId, { adminToken: this.projects.getAdminToken() }).subscribe({
+    this.capabilityRequest = this.api.capabilities(projectId).subscribe({
       next: response => {
         if (this.destroyed || generation !== this.contextGeneration || projectId !== this.project?.id) return;
         this.capabilities = response.capabilities;
@@ -316,7 +318,7 @@ export class DeterministicScenarioFormComponent implements OnChanges, OnDestroy 
     this.previewState = 'loading';
     this.previewRequest = this.api.createPreview(projectId, {
       name: this.name.trim(), ...(this.description.trim() ? { businessDescription: this.description.trim() } : {}), steps: requestSteps
-    }, { adminToken: this.projects.getAdminToken() }).subscribe({
+    }).subscribe({
       next: receipt => {
         if (this.destroyed || contextGeneration !== this.contextGeneration || requestGeneration !== this.previewGeneration || projectId !== this.project?.id) return;
         if (receipt.projectId !== projectId || receipt.assembly.projectId !== projectId ||
@@ -345,7 +347,7 @@ export class DeterministicScenarioFormComponent implements OnChanges, OnDestroy 
     if (body.previewId !== previewId || this.preview.projectId !== projectId) return;
     const contextGeneration = this.contextGeneration;
     this.draftPending = true; this.draftError = ''; this.draftErrorCode = '';
-    this.draftRequest = this.api.createDraft(projectId, body, { adminToken: this.projects.getAdminToken() }).subscribe({
+    this.draftRequest = this.api.createDraft(projectId, body).subscribe({
       next: receipt => {
         if (this.destroyed || contextGeneration !== this.contextGeneration || projectId !== this.project?.id) return;
         if (receipt.publicationStatus !== 'DRAFT') {

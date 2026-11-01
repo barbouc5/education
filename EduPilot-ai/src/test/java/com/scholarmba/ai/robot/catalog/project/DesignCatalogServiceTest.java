@@ -26,7 +26,7 @@ class DesignCatalogServiceTest {
 
     @BeforeEach void setup() {
         when(projects.findById(snapshot.projectId())).thenReturn(Optional.of(new TestProject(snapshot.projectId(), "test", "Test", null,
-                "ANGULAR_SPRING", true, true, snapshot.configurationVersion(), Instant.now(), Instant.now())));
+                "ANGULAR_SPRING", true, true, snapshot.configurationVersion(), 1, Instant.now(), Instant.now())));
         when(catalogs.findByProjectId(snapshot.projectId())).thenReturn(Optional.of(snapshot));
         when(profiles.isDesignEnabled(snapshot.projectId())).thenReturn(true);
         when(admin.load(snapshot.projectId())).thenReturn(view(snapshot.configurationVersion()));
@@ -63,7 +63,7 @@ class DesignCatalogServiceTest {
         assertStatus("CATALOG_CONFIGURATION_INVALID");
         var current = projects.findById(snapshot.projectId()).orElseThrow();
         when(projects.findById(snapshot.projectId())).thenReturn(Optional.of(new TestProject(current.id(), current.technicalKey(), current.name(), null,
-                current.applicationType(), false, true, current.configurationVersion(), current.createdAt(), current.updatedAt())));
+                current.applicationType(), false, true, current.configurationVersion(), 1, current.createdAt(), current.updatedAt())));
         assertStatus("CATALOG_PROJECT_INACTIVE");
     }
     @Test void logicalIdentityIgnoresPhysicalHashesAndActivationButIncludesRoutes() {

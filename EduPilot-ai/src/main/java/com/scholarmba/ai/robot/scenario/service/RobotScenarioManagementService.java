@@ -39,6 +39,11 @@ public class RobotScenarioManagementService {
         this.deterministicPublication = service;
     }
 
+    private com.scholarmba.ai.cleanup.DeletionService deletion;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setDeletion(com.scholarmba.ai.cleanup.DeletionService deletion) { this.deletion = deletion; }
+
     public RobotScenarioManagementService(RobotScenarioPersistenceRepository scenarios, TestProjectRepository projects,
                                           ProjectRobotCatalogService catalogs, RobotPlanParser plans,
                                           RobotFileGenerator files, RobotSuiteStorage storage, ObjectMapper json) {
@@ -100,6 +105,7 @@ public class RobotScenarioManagementService {
             if (deterministicPublication == null) throw new IllegalStateException("Service de publication non configure");
             return deterministicPublication.publish(projectId, scenarioId, versionId);
         }
+        scenarios.requireActiveScenario(projectId, scenarioId);
         StoredRobotScenarioVersion stored = version(projectId, scenarioId, versionId);
         if (stored.publicationStatus() == RobotScenarioVersionPublicationStatus.PUBLISHED) return stored;
         if (stored.robotSource() == null || stored.robotSourceSha256() == null)
@@ -116,8 +122,10 @@ public class RobotScenarioManagementService {
         String opaqueName = "scenario-" + stored.id().toString().replace("-", "") + ".robot";
         try {
             var published = storage.publish(new GeneratedRobotScenario(opaqueName, stored.robotSource()));
-            return scenarios.markPublished(projectId, versionId, published.artifactReference(), Instant.now())
+            return scenarios.markPublishedWhileActive(projectId, versionId, published.artifactReference(), Instant.now())
                     .orElseThrow(() -> error("SCENARIO_PUBLICATION_CONFLICT", "La version a été publiée concurremment"));
+        } catch (com.scholarmba.ai.robot.preview.PreviewException exception) {
+            throw exception;
         } catch (RobotScenarioManagementException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -127,7 +135,11 @@ public class RobotScenarioManagementService {
 
     @Transactional
     public StoredRobotScenario archive(UUID projectId, UUID scenarioId) {
-        scenario(projectId, scenarioId);
+        if (deletion == null) throw new IllegalStateException("Politique d'archivage non configurée");
+        var options = deletion.options(new com.scholarmba.ai.cleanup.DeletionService.Key(projectId,
+                com.scholarmba.ai.cleanup.DeletionService.Target.SCENARIO, null, scenarioId));
+        if (scenario(projectId, scenarioId).status() == RobotScenarioStatus.ARCHIVED) return scenario(projectId, scenarioId);
+        if (!options.archivable()) throw error("SCENARIO_ARCHIVE_CONFLICT", "Ce brouillon peut être supprimé définitivement ; aucun élément protégé ne nécessite son archivage.");
         return scenarios.archiveScenario(projectId, scenarioId)
                 .orElseGet(() -> scenario(projectId, scenarioId));
     }

@@ -54,7 +54,7 @@ class PreviewPostgresIntegrationTest {
         previews = spy(new RobotPlanPreviewRepository(jdbc));
         var projects = mock(TestProjectRepository.class);
         when(projects.findById(PROJECT)).thenReturn(Optional.of(new TestProject(PROJECT, "test", "Test", null,
-                "ANGULAR_SPRING", true, true, 1, Instant.EPOCH, Instant.EPOCH)));
+                "ANGULAR_SPRING", true, true, 1, 1, Instant.EPOCH, Instant.EPOCH)));
         var catalogs = mock(ProjectRobotCatalogService.class);
         when(catalogs.loadRequiredForGeneration(PROJECT)).thenReturn(CATALOG);
         var validation = new PreviewValidationService(new RobotCatalogAdminWriteRepository(jdbc), previews, projects, catalogs,

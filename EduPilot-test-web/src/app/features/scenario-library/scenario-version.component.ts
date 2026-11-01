@@ -1,3 +1,6 @@
+import { FrenchDatePipe } from '../../shared/ui/french-date.pipe';
+import { UiMessageComponent } from '../../shared/ui/ui-message.component';
+import { StatusBadgeComponent } from '../../shared/ui/status-badge.component';
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -17,22 +20,22 @@ type VersionView = { kind: 'waiting' | 'loading'; message: string } | { kind: 'e
   | { kind: 'ready'; scenario: PersistedRobotScenario; version: PersistedRobotScenarioVersion; provenance: ScenarioVersionProvenance };
 
 @Component({
-  selector: 'app-scenario-version', standalone: true, imports: [CommonModule, RouterLink, PageHeaderComponent, BusinessReviewComponent, ScenarioPublicationComponent, VersionExecutionPanelComponent], providers: [ScenarioVersionMutationGate],
+  selector: 'app-scenario-version', standalone: true, imports: [CommonModule, FrenchDatePipe, UiMessageComponent, StatusBadgeComponent, RouterLink, PageHeaderComponent, BusinessReviewComponent, ScenarioPublicationComponent, VersionExecutionPanelComponent], providers: [ScenarioVersionMutationGate],
   template: `
     <app-page-header eyebrow="Bibliothèque" title="Version du scénario" subtitle="Consultation en lecture seule des données enregistrées côté serveur." />
     <a routerLink="/scenarios" [queryParams]="returnContext">Retour au Workflow Center</a>
     @if (view.kind === 'waiting' || view.kind === 'loading') { <p role="status">{{ view.message }}</p> }
-    @if (view.kind === 'error') { <p class="error" role="alert">{{ view.message }}</p> }
+    @if (view.kind === 'error') { <app-ui-message tone="danger">{{ view.message }}</app-ui-message> }
     @if (view.kind === 'ready') {
       <section class="glass-panel">
         <h3>{{ view.scenario.businessName }} — V{{ view.version.versionNumber }}</h3>
         <p>Scénario : {{ view.scenario.id }} · État : {{ view.scenario.status }}</p>
-        <p>Version : {{ view.version.id }} · Statut : <strong>{{ view.version.publicationStatus }}</strong></p>
+        <p>Version : {{ view.version.id }} · Statut : <app-status-badge [status]="view.version.publicationStatus" /></p>
         <p>Origine déclarée par le serveur : <strong>{{ view.provenance.kind === 'DETERMINISTIC' ? 'Déterministe' : 'Historique' }}</strong></p>
         <h4>Description métier</h4><p class="description">{{ view.version.businessDescription }}</p>
         <p>Catalogue enregistré : V{{ view.version.catalogConfigurationVersion }}</p>
-        <p>Créée le {{ view.version.createdAt | date:'dd/MM/yyyy HH:mm:ss Z' }}</p>
-        @if (view.version.publishedAt) { <p>Publiée le {{ view.version.publishedAt | date:'dd/MM/yyyy HH:mm:ss Z' }}</p> }
+        <p>Créée le {{ view.version.createdAt | frenchDate }}</p>
+        @if (view.version.publishedAt) { <p>Publiée le {{ view.version.publishedAt | frenchDate }}</p> }
       </section>
       <section class="glass-panel">
         <h3>RobotPlan enregistré</h3>

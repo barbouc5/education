@@ -5,11 +5,15 @@ import com.scholarmba.ai.project.dto.ProjectRequest;
 import com.scholarmba.ai.project.model.ProjectConfigurationException;
 import com.scholarmba.ai.project.model.ProjectConflictException;
 import com.scholarmba.ai.project.model.ProjectNotFoundException;
+import com.scholarmba.ai.project.model.ProjectRevisionConflictException;
 import com.scholarmba.ai.project.model.TestEnvironment;
 import com.scholarmba.ai.project.model.TestProject;
 import com.scholarmba.ai.project.repository.TestEnvironmentRepository;
 import com.scholarmba.ai.project.repository.TestProjectRepository;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.scholarmba.ai.project.security.LocalProjectPermissionService;
+import com.scholarmba.ai.project.security.ProjectAuthorizationService.Permission;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,16 +29,28 @@ public class TestProjectService {
     private final TestProjectRepository projects;
     private final TestEnvironmentRepository environments;
     private final EnvironmentUrlValidator urlValidator;
+    private final LocalProjectPermissionService permissions;
 
     public TestProjectService(TestProjectRepository projects, TestEnvironmentRepository environments,
                               EnvironmentUrlValidator urlValidator) {
+        this(projects, environments, urlValidator, null);
+    }
+
+    @Autowired
+    public TestProjectService(TestProjectRepository projects, TestEnvironmentRepository environments,
+                              EnvironmentUrlValidator urlValidator, LocalProjectPermissionService permissions) {
+        this.permissions = permissions;
         this.projects = projects;
         this.environments = environments;
         this.urlValidator = urlValidator;
     }
 
-    public List<TestProject> listProjects() { return projects.findAll(); }
-    public TestProject getProject(UUID id) { return projects.findById(id).orElseThrow(ProjectNotFoundException::new); }
+    public List<com.scholarmba.ai.project.dto.TestEngineResponse> listAvailableTestEngines() {
+        return projects.findAvailableTestEngines();
+    }
+
+    public List<TestProject> listProjects() { return projects.findAll().stream().filter(p -> permissions == null || permissions.canAccess(p.id())).toList(); }
+    public TestProject getProject(UUID id) { requireLocalPermission(id, Permission.PROJECT_ACCESS); return projects.findById(id).orElseThrow(ProjectNotFoundException::new); }
     public List<TestEnvironment> listEnvironments(UUID projectId) {
         getProject(projectId);
         return environments.findByProjectId(projectId);
@@ -42,28 +58,39 @@ public class TestProjectService {
 
     @Transactional
     public TestProject createProject(ProjectRequest request) {
+        if (permissions != null) permissions.beforeCreation();
+        var engine = com.scholarmba.ai.project.model.TestEngine.forCreation(request.testEngine());
+        if (!projects.lockAvailableTestEngine(engine)) {
+            throw new com.scholarmba.ai.project.model.ProjectTestEngineException(false);
+        }
+        TestProject created;
         try {
             Instant now = Instant.now();
-            return projects.insert(new TestProject(UUID.randomUUID(), request.technicalKey(), request.name().trim(),
+            created = projects.insert(new TestProject(UUID.randomUUID(), request.technicalKey(), request.name().trim(),
                     normalizeDescription(request.description()), request.applicationType(), request.active(), false,
-                    1, now, now));
+                    1, 1, now, now, engine));
         } catch (DuplicateKeyException exception) {
             throw new ProjectConflictException("Identifiant technique déjà utilisé");
         }
+        if (permissions != null) permissions.created(created.id()); // same transaction; failure rolls back insertion
+        return created;
     }
 
     @Transactional
     public TestProject updateProject(UUID id, ProjectRequest request) {
         TestProject current = getProject(id);
+        if (request.testEngine() != null && !current.testEngine().name().equals(request.testEngine())) {
+            throw new com.scholarmba.ai.project.model.ProjectTestEngineException(true);
+        }
         if (!current.technicalKey().equals(request.technicalKey())) {
             throw new ProjectConfigurationException("L identifiant technique est immuable");
         }
-        if (request.configurationVersion() == null) {
-            throw new ProjectConfigurationException("Version de configuration obligatoire");
+        if (request.projectRevision() == null) {
+            throw new ProjectConfigurationException("Révision du projet obligatoire : rechargez le projet");
         }
         return projects.update(id, request.name().trim(), normalizeDescription(request.description()),
-                request.applicationType(), request.active(), request.configurationVersion())
-                .orElseThrow(() -> new ProjectConfigurationException("Configuration modifiee concurremment"));
+                request.applicationType(), request.active(), request.projectRevision())
+                .orElseThrow(() -> new ProjectRevisionConflictException());
     }
 
     @Transactional
@@ -80,6 +107,7 @@ public class TestProjectService {
 
     @Transactional
     public TestEnvironment updateEnvironment(UUID projectId, UUID environmentId, EnvironmentRequest request) {
+        requireLocalPermission(projectId, Permission.PROJECT_ACCESS);
         TestEnvironment current = environments.findById(environmentId).orElseThrow(ProjectNotFoundException::new);
         if (!current.projectId().equals(projectId)) throw new ProjectNotFoundException();
         if (!current.code().equals(request.code())) {
@@ -105,6 +133,7 @@ public class TestProjectService {
             environment = environments.findById(environmentId).orElseThrow(ProjectNotFoundException::new);
             if (!environment.projectId().equals(project.id())) throw new ProjectNotFoundException();
         }
+        requireLocalPermission(project.id(), Permission.PROJECT_ACCESS);
         if (!project.active() || !environment.active()) {
             throw new ProjectConfigurationException("Projet ou environnement inactif");
         }
@@ -112,6 +141,10 @@ public class TestProjectService {
             throw new ProjectConfigurationException("Ce projet n est pas encore configure pour Robot Framework");
         }
         return new ProjectEnvironmentContext(project, environment);
+    }
+
+    public void requireLocalPermission(UUID project, Permission permission) {
+        if (permissions != null) permissions.require(project, permission);
     }
 
     private String normalizeDescription(String value) {

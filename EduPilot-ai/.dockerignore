@@ -1,3 +1,5 @@
 target
 .idea
 *.iml
+# Ignored host-local configuration must not enter the local-profile runtime image.
+**/application-local.yml

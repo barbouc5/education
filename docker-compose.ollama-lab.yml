@@ -1,0 +1,95 @@
+# Standalone lab. Never merge with the integration/P3.7 Compose files.
+# Only reuses application images, not containers, networks, data or secrets.
+name: edupilot-ollama-lab
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    pull_policy: never
+    restart: "no"
+    environment:
+      POSTGRES_DB: edupilot_ollama_lab
+      POSTGRES_USER: edupilot_lab
+      POSTGRES_PASSWORD: ${LAB_POSTGRES_PASSWORD:?provide a new lab-only database password}
+      POSTGRES_INITDB_ARGS: "-E UTF8 --locale=en_US.UTF-8"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edupilot_lab -d edupilot_ollama_lab"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [lab]
+
+  ai:
+    image: ${LAB_AI_IMAGE:-edupilot-p37-ai:local}
+    pull_policy: never
+    restart: "no"
+    ports:
+      - "127.0.0.1:18084:8082"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      # Explicit env overrides application-local.yml; never inherit a host/P3.7 datasource.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/edupilot_ollama_lab?currentSchema=edupilot_test
+      SPRING_DATASOURCE_USERNAME: edupilot_lab
+      SPRING_DATASOURCE_PASSWORD: ${LAB_POSTGRES_PASSWORD:?provide a new lab-only database password}
+      OLLAMA_API_URL: http://host.docker.internal:11434/api/generate
+      OLLAMA_MODEL: gemma2:2b
+      OLLAMA_DIAGNOSTIC_CAPTURE_FILE: ""
+      BUSINESS_RAG_ENABLED: "false"
+      EDUPILOT_ADMIN_TOKEN: ${LAB_ADMIN_TOKEN:?provide a new lab-only administration token}
+      EDUPILOT_SECURITY_LOCAL_MOCK_ENABLED: "true"
+      EDUPILOT_SECURITY_LOCAL_MOCK_ACTOR_ID: 00000000-0000-0000-0000-0000000000a2
+      # Same seed UUID as migrations, but exclusively in the independent lab database.
+      EDUPILOT_SECURITY_LOCAL_MOCK_PROJECTS: 00000000-0000-0000-0000-000000000001
+      EDUPILOT_SECURITY_LOCAL_MOCK_PERMISSIONS: PROJECT_ACCESS,CREATE_DRAFT
+      EDUPILOT_SECURITY_LOCAL_MOCK_CREATOR_PROJECT_GRANTS_ENABLED: "true"
+      EDUPILOT_LOCAL_CATALOG_PREPARATION_ENABLED: "false"
+      DETERMINISTIC_PREVIEW_INTEGRITY_KEY_ID: ollama-lab-design-hmac-v1
+      DETERMINISTIC_PREVIEW_INTEGRITY_KEY: ${LAB_DESIGN_INTEGRITY_KEY:?provide a new persistent lab-only key of at least 32 characters}
+      DETERMINISTIC_PREVIEW_INTEGRITY_PREVIOUS_KEYS: ""
+      ROBOT_TESTS_DIRECTORY: /robot-suites
+      EDUPILOT_ALLOWED_RUNNER_HOSTS: web
+      # No Runner is deployed. Fail locally rather than contacting any P3.7 Runner.
+      ROBOT_RUNNER_URL: http://127.0.0.1:9
+      ROBOT_RUNNER_TOKEN: ""
+      ROBOT_RUNNER_CONNECT_TIMEOUT: 3s
+      ROBOT_RUNNER_READ_TIMEOUT: 10s
+      # Trust settings for a future, separately approved isolated V4 bootstrap.
+      ROBOT_CERTIFICATION_RUNNER_ID: edupilot-ollama-lab-runner
+      ROBOT_CERTIFICATION_IMAGE_DIGEST: sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
+      ROBOT_CERTIFICATION_KEY_ID: ollama-lab-ed25519-v1
+      ROBOT_CERTIFICATION_PUBLIC_KEY_FILE: /run/secrets/runner-ed25519-public.der
+    secrets:
+      - source: lab_v4_public_key
+        target: runner-ed25519-public.der
+    volumes:
+      - suites:/robot-suites
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [lab]
+
+  test-web:
+    image: ${LAB_TEST_WEB_IMAGE:-edupilot-p37-test-web:local}
+    pull_policy: never
+    restart: "no"
+    ports:
+      - "127.0.0.1:14302:80"
+    depends_on: [ai]
+    networks: [lab]
+
+# Compose scopes these resources to edupilot-ollama-lab. No external/name overrides.
+volumes:
+  postgres_data:
+  suites:
+
+networks:
+  lab:
+    driver: bridge
+
+secrets:
+  lab_v4_public_key:
+    file: ./.edupilot-secrets/ollama-lab/runner-ed25519-public.der

@@ -32,8 +32,17 @@ class TestProjectServiceTest {
     @BeforeEach
     void setUp() {
         projects = mock(TestProjectRepository.class);
+        when(projects.lockAvailableTestEngine(com.scholarmba.ai.project.model.TestEngine.ROBOT_FRAMEWORK)).thenReturn(true);
         environments = mock(TestEnvironmentRepository.class);
         service = new TestProjectService(projects, environments, new EnvironmentUrlValidator("web"));
+    }
+
+    @Test
+    void rejectsInactiveImplementedEngineBeforeInsertion() {
+        when(projects.lockAvailableTestEngine(com.scholarmba.ai.project.model.TestEngine.ROBOT_FRAMEWORK)).thenReturn(false);
+        assertThatThrownBy(() -> service.createProject(new ProjectRequest("inactive", "Inactive", null, "WEB", true, 1L)))
+                .isInstanceOf(com.scholarmba.ai.project.model.ProjectTestEngineException.class);
+        verify(projects, never()).insert(any());
     }
 
     @Test
@@ -98,9 +107,68 @@ class TestProjectServiceTest {
         verify(environments, never()).insert(any(TestEnvironment.class));
     }
 
+    @Test
+    void administrativeSaveUsesProjectRevisionIndependentlyOfCatalogVersion() {
+        Instant now = Instant.now();
+        var current = new TestProject(projectId, "demo", "Demo", null, "WEB", true, true, 4, 9, now, now);
+        var saved = new TestProject(projectId, "demo", "Renamed", "Description", "WEB", true, true, 4, 10, now, now);
+        when(projects.findById(projectId)).thenReturn(Optional.of(current));
+        when(projects.update(projectId, "Renamed", "Description", "WEB", true, 9))
+                .thenReturn(Optional.of(saved));
+
+        assertThat(service.updateProject(projectId,
+                new ProjectRequest("demo", "Renamed", "Description", "WEB", true, 9L))).isEqualTo(saved);
+        verify(projects).update(projectId, "Renamed", "Description", "WEB", true, 9);
+    }
+
+    @Test
+    void missingRevisionIsRejectedWithoutRepositoryWriteOrCatalogVersionFallback() {
+        when(projects.findById(projectId)).thenReturn(Optional.of(project(true, true)));
+        assertThatThrownBy(() -> service.updateProject(projectId,
+                new ProjectRequest("demo", "Demo", null, "WEB", true, null)))
+                .isInstanceOf(ProjectConfigurationException.class).hasMessageContaining("Révision");
+        verify(projects).findById(projectId);
+        org.mockito.Mockito.verifyNoMoreInteractions(projects);
+    }
+
+    @Test
+    void staleAdministrativeRevisionIsExplicitConflict() {
+        when(projects.findById(projectId)).thenReturn(Optional.of(project(true, true)));
+        when(projects.update(projectId, "Demo", null, "WEB", true, 7)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.updateProject(projectId,
+                new ProjectRequest("demo", "Demo", null, "WEB", true, 7L)))
+                .isInstanceOf(com.scholarmba.ai.project.model.ProjectRevisionConflictException.class);
+    }
+
+    @Test void explicitRobotEngineIsPersistedAndMissingEngineDefaultsToRobot() {
+        when(projects.insert(any(TestProject.class))).thenAnswer(i -> i.getArgument(0));
+        for (String engine : new String[]{null, "ROBOT_FRAMEWORK"}) {
+            var created = service.createProject(new ProjectRequest("test-project", "Test", null, "WEB", true, 1L, engine));
+            assertThat(created.testEngine()).isEqualTo(com.scholarmba.ai.project.model.TestEngine.ROBOT_FRAMEWORK);
+        }
+    }
+
+    @Test void unsupportedEnginesAreRejectedBeforeInsertion() {
+        for (String engine : new String[]{"PLAYWRIGHT", "PLAYWRIGHT_NATIVE", "UNKNOWN", "", "robot_framework"}) {
+            assertThatThrownBy(() -> service.createProject(new ProjectRequest("test-project", "Test", null, "WEB", true, 1L, engine)))
+                    .isInstanceOf(com.scholarmba.ai.project.model.ProjectTestEngineException.class)
+                    .hasMessageContaining("non pris en charge");
+        }
+        verify(projects, never()).insert(any());
+    }
+
+    @Test void engineChangesAreRefusedBeforeAdministrativeWrite() {
+        when(projects.findById(projectId)).thenReturn(Optional.of(project(true,true)));
+        assertThatThrownBy(() -> service.updateProject(projectId,
+                new ProjectRequest("demo", "Demo", null, "WEB", true, 1L, "PLAYWRIGHT_NATIVE")))
+                .isInstanceOf(com.scholarmba.ai.project.model.ProjectTestEngineException.class)
+                .hasMessageContaining("ne peut pas être modifié");
+        verify(projects, never()).update(any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyLong());
+    }
+
     private TestProject project(boolean active, boolean configured) {
         Instant now = Instant.now();
-        return new TestProject(projectId, "demo", "Demo", null, "WEB", active, configured, 1, now, now);
+        return new TestProject(projectId, "demo", "Demo", null, "WEB", active, configured, 1, 1, now, now);
     }
 
     private TestEnvironment environment(UUID owner, boolean active) {

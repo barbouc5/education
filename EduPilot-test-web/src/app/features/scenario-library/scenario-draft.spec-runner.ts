@@ -1,5 +1,6 @@
 import 'zone.js/node';
 import '@angular/compiler';
+import { securityContextFixtureProvider } from '../../core/testing/security-context.fixture';
 import { JSDOM } from 'jsdom';
 import { HttpBackend, HttpClient, HttpErrorResponse, HttpEvent, HttpRequest, HttpResponse } from '@angular/common/http';
 import { Type } from '@angular/core';
@@ -36,7 +37,7 @@ function assert(value: unknown, message: string): asserts value { if (!value) th
 function equal(actual: unknown, expected: unknown, message: string): void { assert(Object.is(actual, expected), `${message}: ${String(actual)} != ${String(expected)}`); }
 async function tick(fixture?: { detectChanges(): void }): Promise<void> { await new Promise<void>(r => setTimeout(r, 0)); fixture?.detectChanges(); }
 
-const project: TestProject = { id: 'p', name: 'Projet A', technicalKey: 'a', active: true, configurationVersion: 1, robotConfigured: true, applicationType: 'ANGULAR_SPRING', description: null };
+const project: TestProject = { id: 'p', name: 'Projet A', technicalKey: 'a', active: true, configurationVersion: 1, robotConfigured: true, projectRevision: 1, applicationType: 'ANGULAR_SPRING', description: null };
 const otherProject = { ...project, id: 'other', name: 'Projet B' };
 const assembly: AssembledRobotPlan = { status: 'ASSEMBLED', projectId: 'p', catalogConfigurationVersion: 1, registryVersion: 'registry', mappingRulesetVersion: 'rules',
   plan: { schemaVersion: '1.0', name: 'Élèves', steps: [{ keyword: 'Ouvrir', arguments: ['/eleves'] }] },
@@ -124,7 +125,7 @@ test('création explicite, payload exact, aucun POST DRAFT après preview seule'
   const request = h.backend.pending[1].request;
   equal(request.method, 'POST', 'POST'); equal(request.url, '/api/test-projects/p/scenarios/from-preview', 'endpoint D1');
   equal(request.serializeBody(), JSON.stringify({ previewId: 'preview', businessName: 'Nom métier', businessDescription: 'Description métier' }), 'payload canonique');
-  equal(request.headers.get('X-EduPilot-Admin-Token'), 'local-test', 'auth locale existante');
+  equal(request.headers.get('X-EduPilot-Admin-Token'), null, 'aucun jeton navigateur');
 });
 test('double clic DRAFT et métadonnées figées pendant la requête', async () => {
   const h = await workbench(); h.child.submit(); h.child.submit(); h.child.submit(); h.fixture.detectChanges(); await tick(h.fixture);
@@ -225,7 +226,7 @@ for(const status of [201,409]) {
 }
 test('rechargement après réponse perdue ne restaure ni succès supposé ni mutation', async()=>{
   const first=await workbench(); first.child.submit(); first.backend.fail(0,'NETWORK'); await tick(first.fixture);
-  equal(first.draft.state.kind,'ambiguous','résultat inconnu'); first.fixture.destroy(); TestBed.resetTestingModule();
+  equal(first.draft.state.kind,'ambiguous','résultat inconnu'); first.fixture.destroy(); TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });
   const second=await mount(ScenarioWorkbenchComponent); equal(second.backend.pending.length,0,'aucun POST automatique');
   assert(!second.text().includes('Reçu serveur obtenu'),'aucun succès inventé');
 });
@@ -241,7 +242,7 @@ test('route de version et lecture froide sans preview ni données en mémoire', 
   assert(!h.text().includes('Validé métier') && !h.text().includes('Source préparée'), 'pas de statut extrapolé');
 });
 test('rechargement de page relit durablement la même version', async () => {
-  const first = await mount(ScenarioVersionComponent); respondVersion(first); await tick(first.fixture); first.fixture.destroy(); TestBed.resetTestingModule();
+  const first = await mount(ScenarioVersionComponent); respondVersion(first); await tick(first.fixture); first.fixture.destroy(); TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });
   const second = await mount(ScenarioVersionComponent); equal(second.backend.pending.length, 3, 'nouvelles lectures');
   respondVersion(second); await tick(second.fixture); assert(second.text().includes('Description persistée'), 'contenu restauré par GET');
 });
@@ -334,6 +335,6 @@ test('audit des requêtes : aucune mutation implicite, publication, validation, 
 });
 
 let failures=0;
-for(const {name,run} of tests){try{await run();console.log(`PASS ${name}`);}catch(error){failures++;console.error(`FAIL ${name}`,error);}finally{TestBed.resetTestingModule();}}
+for(const {name,run} of tests){try{TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] }); await run();console.log(`PASS ${name}`);}catch(error){failures++;console.error(`FAIL ${name}`,error);}finally{TestBed.resetTestingModule(); TestBed.configureTestingModule({ providers: [securityContextFixtureProvider()] });}}
 dom.window.close(); console.log(`D3 : ${tests.length} exécutés, ${tests.length-failures} réussis, ${failures} échoués, 0 ignoré`);
 if(failures)throw new Error(`${failures} test(s) D3 en échec`);

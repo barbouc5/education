@@ -1,0 +1,6 @@
+# Explicit opt-in for the local P3.7 bench only. Never use in staging or production.
+# Requires docker-compose.integration.yml + docker-compose.p37.e2e.yml.
+services:
+  ai:
+    environment:
+      EDUPILOT_SECURITY_LOCAL_MOCK_CREATOR_PROJECT_GRANTS_ENABLED: "true"

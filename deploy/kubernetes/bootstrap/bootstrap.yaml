@@ -1,0 +1,51 @@
+# Explicit first-install operation, not part of the ordinary application rollout.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: edupilot-secret-initializer}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: edupilot-secret-initializer}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get]
+    resourceNames: [edupilot-design-signing, edupilot-installation]
+  # Kubernetes cannot constrain create by resourceNames. Dedicated namespace only;
+  # revoke this binding immediately after the one-shot Job completes.
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: edupilot-secret-initializer}
+subjects: [{kind: ServiceAccount, name: edupilot-secret-initializer}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: edupilot-secret-initializer}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: edupilot-secret-initializer}
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: edupilot-secret-initializer
+      restartPolicy: Never
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: initializer
+          image: registry.invalid/python:SET_ME
+          command: [python, /run/config/initialize_hmac.py]
+          env: [{name: FIRST_INSTALL, value: "true"}]
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: code, mountPath: /run/config, readOnly: true}]
+      volumes:
+        - name: code
+          configMap: {name: edupilot-secret-initializer}

@@ -145,6 +145,33 @@ class RobotPlanPreviewAnalysisContractTest {
         assertThat(body.size()).isEqualTo(2); verify(ollama).generateJson(anyString()); verifyNoInteractions(repository, drafts);
     }
 
+    @ParameterizedTest @ValueSource(strings = {"\nExplication supplémentaire.", "\n{\"extra\":true}"})
+    void trailingModelOutputReturns502WithoutPersistingPreviewOrDraft(String suffix) throws Exception {
+        when(ollama.generateJson(anyString())).thenReturn(json.writeValueAsString(UNDERSTANDING) + suffix);
+
+        var body = json.readTree(postPreview(502));
+
+        assertThat(body.path("code").asText()).isEqualTo("AI_RESPONSE_INVALID");
+        verify(ollama, times(1)).generateJson(anyString());
+        verifyNoInteractions(repository, drafts, validation, certifications);
+    }
+
+    @Test void omittedExplicitTitleReturnsDiagnostic409WithoutPersistingPreviewOrDraft() throws Exception {
+        String raw;
+        try (var input = getClass().getResourceAsStream("/ollama/gemma2-course-title-omission.json")) {
+            raw = new String(java.util.Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        when(ollama.generateJson(anyString())).thenReturn(raw);
+        var response = mvc.perform(post("/api/test-projects/" + PROJECT + "/test-specifications/previews")
+                .header(AdminMutationFilter.HEADER, "test-token").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("businessRequest",
+                        "Ouvrir la page des cours et vérifier que son titre est Cours."))))
+                .andExpect(status().isConflict()).andReturn().getResponse();
+        assertThat(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("BUSINESS_REQUIREMENT_OMITTED");
+        verifyNoInteractions(repository, drafts, validation, certifications);
+        verify(ollama, times(1)).generateJson(anyString());
+    }
+
     @Test void genericProofRefusalIsNotPromotedToDiagnosticError() throws Exception {
         doThrow(new PreviewException(409, "PREVIEW_NOT_ASSEMBLED")).when(validation).validate(any(), any());
         var body = json.readTree(postPreview(409));

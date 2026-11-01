@@ -2,6 +2,7 @@ package com.scholarmba.ai.project.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 public record ProjectRequest(
@@ -17,13 +18,20 @@ public record ProjectRequest(
                 message = "Le type d'application doit contenir 2 à 40 lettres majuscules, chiffres ou underscores")
         String applicationType,
         boolean active,
-        Long configurationVersion
+        @Positive(message = "La révision du projet doit être positive") Long projectRevision,
+        @Size(max = 40, message = "Le moteur de tests est invalide") String testEngine
 ) {
+    public ProjectRequest(String technicalKey, String name, String description, String applicationType,
+                          boolean active, Long projectRevision) {
+        this(technicalKey, name, description, applicationType, active, projectRevision, null);
+    }
+
     public ProjectRequest {
         technicalKey = trim(technicalKey);
         name = trim(name);
         description = trim(description);
         applicationType = trim(applicationType);
+        testEngine = trim(testEngine);
     }
 
     private static String trim(String value) {

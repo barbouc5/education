@@ -1,0 +1,4 @@
+{
+  "businessRequest": "Ouvrir la page des cours et vérifier que son titre est « Cours ».",
+  "response": "{\"intent\":\"Ouvrir la page des cours et vérifier que son titre est « Cours »\",\"preconditions\":[],\"steps\":[{\"action\":\"Ouvrir la page des cours\",\"data\":[],\"assertion\":\"\"}, {\"action\":\"Vérifier le titre de la page\",\"data\":[],\"assertion\":\"Le titre est « Cours »\"}], \"testData\":[], \"assertions\": [\"Le titre est « Cours »\"], \"ambiguities\": [], \"clarificationQuestions\": [], \"assumptions\": [], \"missingInformation\": []}"
+}

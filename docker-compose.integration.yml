@@ -62,7 +62,7 @@ services:
       ROBOT_RUNNER_IMAGE_DIGEST: sha256:1e8bd923f73c202495f7710c1af52c90f8cb4b127189c817d01b9d6b3db7c83f
       ROBOT_RUNNER_SIGNING_KEY_ID: edupilot-it-ed25519-v1
       ROBOT_RUNNER_SIGNING_PRIVATE_KEY_FILE: /run/secrets/runner-ed25519-private.der
-      ROBOT_CERTIFICATION_TTL: 15m
+      ROBOT_CERTIFICATION_TTL: 10d
       ROBOT_E2E_DIRECTORY: /robot/e2e
       ROBOT_RESULTS_DIRECTORY: /robot/results
       ROBOT_BASE_URL: http://web

@@ -31,7 +31,7 @@ export function workbenchProblem(error: unknown): WorkbenchProblem {
   };
   const details = { status: error.status, code: error.code, catalogEligibilityStatus: error.catalogEligibilityStatus };
   if (error.status === 401 || error.status === 403) return { ...details, kind: 'authorization', title: 'Accès refusé',
-    message: 'Vérifiez votre accès au projet. En développement local, vérifiez aussi le jeton configuré dans Projets.' };
+    message: 'Vérifiez votre accès au projet et la configuration des autorisations côté serveur.' };
   if (error.code === 'PROJECT_ROBOT_CATALOG_UNAVAILABLE' || error.catalogEligibilityStatus) return {
     ...details, kind: 'catalog', title: 'Catalogue certifié V4 indisponible',
     message: 'Le backend refuse l’utilisation du catalogue ou de sa certification. Une correction de la configuration est nécessaire.'

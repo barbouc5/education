@@ -81,6 +81,18 @@ class CertifiedCatalogEligibilityServiceTest {
     }
 
     @Test
+    void projectVersionAdvanceMakesRetainedValidationObsoleteBeforeCheckingUnexpiredCertification() {
+        var advanced = new ProjectRobotCatalogAdminView(PROJECT, VERSION + 1, view.robotConfigured(),
+                view.profile(), view.resources(), view.keywords());
+        assertThat(stored.expiresAt()).isAfter(Instant.now());
+        var result = service.evaluate(PROJECT, snapshot(PROJECT, VERSION + 1), advanced);
+        assertStatus(result, CatalogEligibilityStatus.CATALOG_VALIDATION_OBSOLETE);
+        assertThat(result.message()).isEqualTo("La validation ne correspond pas à la version courante");
+        org.mockito.Mockito.verifyNoInteractions(certifications);
+        verify(verifier, never()).verify(any(), any(), org.mockito.ArgumentMatchers.anyLong(), any(), any());
+    }
+
+    @Test
     void rejectsAnActiveCatalogWithoutCertification() {
         when(certifications.findLatest(PROJECT, VERSION)).thenReturn(Optional.empty());
         when(certifications.findLatest(PROJECT)).thenReturn(Optional.empty());

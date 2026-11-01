@@ -104,12 +104,11 @@ export class ProjectRobotCatalogService {
       .pipe(this.handle());
   }
 
-  hasAdminToken(): boolean { return this.projects.getAdminToken().trim().length > 0; }
   private url(projectId: string): string {
     return `/api/test-projects/${encodeURIComponent(projectId)}/robot-catalog`;
   }
-  private admin(): { headers: HttpHeaders } {
-    return { headers: new HttpHeaders({ 'X-EduPilot-Admin-Token': this.projects.getAdminToken() }) };
+  private admin(): { headers?: HttpHeaders } {
+    return {};
   }
   private handle<T>() {
     return (source: Observable<T>) => source.pipe(catchError((error: HttpErrorResponse) => {

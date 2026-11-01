@@ -5,6 +5,8 @@ import com.scholarmba.ai.robot.exception.InvalidRobotPlanException;
 import com.scholarmba.ai.robot.model.RobotPlan;
 import com.scholarmba.ai.robot.model.RobotStep;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 
@@ -146,5 +148,49 @@ class RobotPlanValidatorTest {
 
     private RobotPlan planWith(RobotStep step) {
         return new RobotPlan("1.0", "Scenario valide", List.of(step));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Ouvrir la page des cours et vérifier que son titre est « Cours »",
+            "Vérifier les élèves : période d’été",
+            "Vérifier le titre “Cours”",
+            "Contrôler « Élèves » et “Évaluation”"
+    })
+    void acceptsAccentedNamesAndTypographicQuotesWithoutChangingTheName(String name) {
+        RobotPlan plan = new RobotPlan("1.0", name, List.of(new RobotStep("Verifier le shell EduPilot", List.of())));
+        assertThatCode(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot())).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThat(plan.name()).isEqualTo(name);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "« Cours »", "“Cours”", "\"Cours\"", "Titre\nSuite", "Titre\tSuite", "Titre  Suite",
+            "${EMPTY}", "@{items}", "&{dict}", "%{HOME}", "Titre\u0000Suite", "Titre\u2028Suite", "Titre\u202eSuite"
+    })
+    void keepsArgumentValidationStrictEvenWithAnAcceptedQuotedName(String argument) {
+        RobotPlan plan = new RobotPlan("1.0", "Vérifier « Cours »", List.of(new RobotStep("Verifier le titre de page", List.of(argument))));
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
+                .isInstanceOf(InvalidRobotPlanException.class).hasMessageStartingWith("L'argument");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Titre\nSuite", "Titre\rSuite", "Titre\tSuite", "Titre\u0000Suite", "Titre\u007fSuite",
+            "Titre\u2028Suite", "Titre\u2029Suite", "Titre\u202eSuite", "Titre\u200bSuite",
+            "${EMPTY}", "@{items}", "&{dict}", "%{HOME}", "Titre  Suite", " Titre", "Titre ",
+            "*** Settings ***", "Titre|Evaluate", "Titre\\Suite", "Titre;commande", "Titre\"Suite"
+    })
+    void preservesNameInjectionAndCellSeparatorProtections(String name) {
+        RobotPlan plan = new RobotPlan("1.0", name, List.of(new RobotStep("Verifier le shell EduPilot", List.of())));
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
+                .isInstanceOf(InvalidRobotPlanException.class);
+    }
+
+    @Test
+    void quotedNamesStillRespectTheLengthLimit() {
+        RobotPlan plan = new RobotPlan("1.0", "«" + "a".repeat(119) + "»", List.of(new RobotStep("Verifier le shell EduPilot", List.of())));
+        assertThatThrownBy(() -> validator.validate(plan, RobotTestFixtures.catalogSnapshot()))
+                .isInstanceOf(InvalidRobotPlanException.class).hasMessageContaining("longueur maximale");
     }
 }

@@ -308,6 +308,6 @@ class ProjectRobotCatalogAdminServiceTest {
     private TestProject project(long version) {
         Instant now = Instant.now();
         return new TestProject(PROJECT_ID, "project", "Project", null, "WEB", true, false,
-                version, now, now);
+                version, 1, now, now);
     }
 }

@@ -52,4 +52,25 @@ class RobotFileGeneratorTest {
         assertThat(generator.generate(plan, RobotTestFixtures.catalogSnapshot()).fileName())
                 .isEqualTo("verifier-l-eleve.robot");
     }
+
+    @Test
+    void preservesQuotedBusinessNameInRobotSourceAndNormalizesOnlyTheFileName() {
+        String name = "Ouvrir la page des cours et vérifier que son titre est « Cours »";
+        RobotPlan plan = new RobotPlan("1.0", name, List.of(
+                new RobotStep("Aller a la page EduPilot", List.of("/cours")),
+                new RobotStep("Verifier le titre de page", List.of("Cours"))));
+        GeneratedRobotScenario generated = generator.generate(plan, RobotTestFixtures.catalogSnapshot());
+        assertThat(plan.name()).isEqualTo(name);
+        assertThat(generated.robotSource()).contains("*** Test Cases ***\n" + name + "\n")
+                .contains("    Verifier le titre de page    Cours\n");
+        assertThat(generated.fileName()).isEqualTo("ouvrir-la-page-des-cours-et-verifier-que-son-titre-est-cours.robot");
+    }
+
+    @Test
+    void displayPathCharactersNeverBecomeArtifactPathSeparators() {
+        RobotPlan plan = new RobotPlan("1.0", "Vérifier ../cours : « Cours »", List.of(new RobotStep("Verifier le shell EduPilot", List.of())));
+        GeneratedRobotScenario generated = generator.generate(plan, RobotTestFixtures.catalogSnapshot());
+        assertThat(generated.fileName()).isEqualTo("verifier-cours-cours.robot").doesNotContain("/", "\\", "..");
+        assertThat(generated.robotSource()).contains("\nVérifier ../cours : « Cours »\n");
+    }
 }

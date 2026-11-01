@@ -2,5 +2,5 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "outDir": "./out-tsc/app", "types": [] },
   "include": ["src/**/*.ts", "src/**/*.d.ts"],
-  "exclude": ["src/**/*.spec-runner.ts"]
+  "exclude": ["src/**/*.spec-runner.ts", "src/**/*.fixture.ts"]
 }

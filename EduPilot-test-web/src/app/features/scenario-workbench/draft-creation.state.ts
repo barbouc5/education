@@ -37,7 +37,7 @@ export class DraftCreationSession {
       if (!e || e.status === 0 || e.status >= 500) this.wasAmbiguous = true;
       const message = e?.code === 'PREVIEW_ALREADY_CONSUMED' ? 'Cette preview a été consommée par une demande différente. Consultez la bibliothèque.'
         : e?.code === 'PREVIEW_EXPIRED' ? 'Le serveur refuse cette preview expirée. Aucun reçu de création n’a été obtenu.'
-        : e?.status === 401 || e?.status === 403 ? 'Accès refusé au projet ou à la preview. Vérifiez votre accès et le jeton local.'
+        : e?.status === 401 || e?.status === 403 ? 'Accès refusé au projet ou à la preview. Vérifiez les autorisations de cet environnement.'
         : this.wasAmbiguous ? 'Résultat inconnu : le serveur peut avoir créé le brouillon. Aucun succès n’est confirmé sans reçu.'
         : e?.message ?? 'La création du brouillon a été refusée.';
       this.state = { kind: this.wasAmbiguous ? 'ambiguous' : 'error', message, code: e?.code, status: e?.status };

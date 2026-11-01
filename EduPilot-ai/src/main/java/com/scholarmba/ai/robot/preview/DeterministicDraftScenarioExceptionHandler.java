@@ -9,7 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = DeterministicDraftScenarioController.class)
+@RestControllerAdvice(assignableTypes = {DeterministicDraftScenarioController.class, DeterministicDraftVersionController.class})
 public class DeterministicDraftScenarioExceptionHandler {
     @ExceptionHandler(PreviewException.class)
     ResponseEntity<RobotScenarioErrorResponse> preview(PreviewException error) {

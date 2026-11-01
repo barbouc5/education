@@ -2,25 +2,34 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { EnvironmentPayload, ProjectPayload, TestEnvironment, TestProject } from '../models/project.models';
+import { AvailableTestEngine, DEFAULT_TEST_ENGINE, EnvironmentPayload, ProjectPayload, TestEnvironment, TestProject } from '../models/project.models';
 
 export function normalizeProjectPayload(payload: ProjectPayload): ProjectPayload {
   return {
-    ...payload,
     technicalKey: payload.technicalKey.trim(),
     name: payload.name.trim(),
     description: payload.description?.trim() || null,
-    applicationType: payload.applicationType.trim()
+    applicationType: payload.applicationType.trim(),
+    active: payload.active,
+    testEngine: payload.testEngine ?? DEFAULT_TEST_ENGINE,
+    projectRevision: payload.projectRevision
   };
 }
 
 @Injectable({ providedIn: 'root' })
 export class TestProjectService {
   private readonly endpoint = '/api/test-projects';
-  private readonly tokenKey = 'edupilot-admin-token';
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(private readonly http: HttpClient) {
+    // Erase credentials saved by older UI versions; never read them back.
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('edupilot-admin-token');
+    } catch { /* Storage may be disabled; authorization never depends on its contents. */ }
+  }
 
+  listTestEngines(): Observable<AvailableTestEngine[]> {
+    return this.http.get<AvailableTestEngine[]>(`${this.endpoint}/test-engines`);
+  }
   listProjects(): Observable<TestProject[]> { return this.http.get<TestProject[]>(this.endpoint); }
   listEnvironments(projectId: string): Observable<TestEnvironment[]> {
     return this.http.get<TestEnvironment[]>(`${this.endpoint}/${encodeURIComponent(projectId)}/environments`);
@@ -45,10 +54,10 @@ export class TestProjectService {
       payload, { headers: this.adminHeaders() }
     );
   }
-  setAdminToken(token: string): void { sessionStorage.setItem(this.tokenKey, token); }
-  getAdminToken(): string { return sessionStorage.getItem(this.tokenKey) ?? ''; }
+  // Transitional source compatibility: credentials are now exclusively server-side.
+  getAdminToken(): string { return ''; }
 
   private adminHeaders(): HttpHeaders {
-    return new HttpHeaders({ 'X-EduPilot-Admin-Token': this.getAdminToken() });
+    return new HttpHeaders();
   }
 }

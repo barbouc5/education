@@ -42,7 +42,7 @@ class RobotExecutionControllerTest {
         Instant now = Instant.now();
         when(projectService.resolveContext(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.eq(true))).thenReturn(new TestProjectService.ProjectEnvironmentContext(
-                new TestProject(projectId, "edupilot", "EduPilot", null, "WEB", true, true, 1, now, now),
+                new TestProject(projectId, "edupilot", "EduPilot", null, "WEB", true, true, 1, 1, now, now),
                 new TestEnvironment(environmentId, projectId, "LOCAL", "Local", "http://localhost:4200",
                         "http://web", true, now, now)
         ));

@@ -70,7 +70,7 @@ class LogicalDesignWorkflowTest {
     @BeforeEach void setup() {
         var now = Instant.now();
         when(projects.findById(project)).thenReturn(Optional.of(new com.scholarmba.ai.project.model.TestProject(project, "test", "Test", null,
-                "ANGULAR_SPRING", true, true, catalog.configurationVersion(), now, now)));
+                "ANGULAR_SPRING", true, true, catalog.configurationVersion(), 1, now, now)));
         var locks = mock(RobotCatalogAdminWriteRepository.class);
         when(locks.lockProjectVersion(project)).thenReturn(Optional.of(catalog.configurationVersion()));
         when(designs.loadRequiredForDesign(project)).thenReturn(catalog);

@@ -43,7 +43,7 @@ public class ScenarioPublicationService {
     public StoredRobotScenarioVersion publish(UUID project, UUID scenario, UUID version) {
         // Also fail safely for direct Java callers that bypass Spring's NOT_SUPPORTED advice.
         if (TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Publication must run outside a transaction");
-        var ticket = transaction.execute(s -> reserve(project, scenario, version));
+        var ticket = transaction.execute(s -> reserve(project, scenario, version, false));
         var operation = ticket.operation();
         var r = operation.reservation();
         if (operation.state() == State.PUBLISHED) {
@@ -61,13 +61,13 @@ public class ScenarioPublicationService {
         }
         requireArtifact(r, ticket.source());
         transaction.executeWithoutResult(s -> {
-            var current = reserve(project, scenario, version);
+            var current = reserve(project, scenario, version, true);
             requireSame(r, current.operation().reservation());
             if (current.operation().state() == State.RESERVED) operations.artifactReady(r.id());
         });
         requireArtifact(r, ticket.source());
         return transaction.execute(s -> {
-            var current = reserve(project, scenario, version);
+            var current = reserve(project, scenario, version, true);
             requireSame(r, current.operation().reservation());
             if (current.operation().state() == State.PUBLISHED) return current.version();
             verifier.recheckCatalog(project);
@@ -86,10 +86,11 @@ public class ScenarioPublicationService {
         return op;
     }
 
-    private Ticket reserve(UUID project, UUID scenario, UUID version) {
+    private Ticket reserve(UUID project, UUID scenario, UUID version, boolean continuation) {
         var actor = verifier.authorize(project, PUBLISH_SCENARIO);
         String requestHash = codec.hash(new Command(1, project, scenario, version, actor));
         verifier.lock(project, scenario, version);
+        if (!continuation) scenarios.requireActiveScenario(project, scenario);
         // Completed results remain replayable after V4 expiry; no new publication takes place.
         var existing = operations.find(project, version);
         if (existing.isPresent()) {
@@ -106,7 +107,9 @@ public class ScenarioPublicationService {
                 return new Ticket(op, stored.robotSource(), stored);
             }
         }
-        var draft = verifier.verify(project, scenario, version);
+        if (continuation && existing.isEmpty()) throw new PreviewException(409, "PUBLICATION_OPERATION_NOT_FOUND");
+        var draft = continuation ? verifier.verifyAdmittedPublication(project, scenario, version)
+                : verifier.verify(project, scenario, version);
         var row = preparation.preparation(project, version).orElseThrow(() -> new PreviewException(409, "SOURCE_PREPARATION_REQUIRED"));
         var p = row.preparation();
         if (!codec.hash(p).equals(row.integrityHash())) throw new PreviewException(409, "SOURCE_PREPARATION_INTEGRITY_INVALID");

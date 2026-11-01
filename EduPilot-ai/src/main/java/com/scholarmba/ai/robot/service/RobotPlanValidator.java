@@ -17,7 +17,8 @@ public class RobotPlanValidator {
     private static final int MAX_NAME_LENGTH = 120;
     private static final int MAX_ARGUMENT_LENGTH = 200;
     private static final Pattern ROBOT_VARIABLE = Pattern.compile("[$@&%]\\{");
-    private static final Pattern SAFE_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern SAFE_NAME_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’«»“”()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern SAFE_ARGUMENT_TEXT = Pattern.compile("[\\p{L}\\p{N} .,'’()\\-/:!?]+", Pattern.UNICODE_CHARACTER_CLASS);
 
     public void validate(RobotPlan plan, ProjectRobotCatalogSnapshot catalog) {
         if (plan == null) {
@@ -26,7 +27,7 @@ public class RobotPlanValidator {
         if (!"1.0".equals(plan.schemaVersion())) {
             throw new InvalidRobotPlanException("schemaVersion doit etre exactement 1.0");
         }
-        validateSafeText(plan.name(), MAX_NAME_LENGTH, "Le nom du scenario");
+        validateSafeText(plan.name(), MAX_NAME_LENGTH, "Le nom du scenario", SAFE_NAME_TEXT);
         if (plan.steps() == null || plan.steps().isEmpty() || plan.steps().size() > 25) {
             throw new InvalidRobotPlanException("Le plan doit contenir entre 1 et 25 etapes");
         }
@@ -57,7 +58,7 @@ public class RobotPlanValidator {
 
     private void validateArgument(String value, RobotArgumentDefinition definition) {
         int maximumLength = Math.min(definition.maxLength(), MAX_ARGUMENT_LENGTH);
-        validateSafeText(value, maximumLength, "L'argument " + definition.name());
+        validateSafeText(value, maximumLength, "L'argument " + definition.name(), SAFE_ARGUMENT_TEXT);
 
         if ("ROUTE".equals(definition.type()) && !definition.allowedValues().contains(value)) {
             throw new InvalidRobotPlanException("Route EduPilot non autorisee : " + value);
@@ -67,7 +68,7 @@ public class RobotPlanValidator {
         }
     }
 
-    private void validateSafeText(String value, int maximumLength, String label) {
+    private void validateSafeText(String value, int maximumLength, String label, Pattern allowedText) {
         if (value == null || value.isBlank()) {
             throw new InvalidRobotPlanException(label + " est obligatoire");
         }
@@ -86,7 +87,7 @@ public class RobotPlanValidator {
         if (value.contains("  ")) {
             throw new InvalidRobotPlanException(label + " contient un separateur de cellule Robot");
         }
-        if (!SAFE_TEXT.matcher(value).matches()) {
+        if (!allowedText.matcher(value).matches()) {
             throw new InvalidRobotPlanException(label + " contient des caracteres non autorises");
         }
     }
