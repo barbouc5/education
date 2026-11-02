@@ -38,6 +38,7 @@ type VersionWorkspaceView = { kind: 'loading' } | { kind: 'error'; message: stri
       <ng-container *ngIf="view.kind === 'ready'">
         <app-structured-version-editor *ngIf="view.scenario.status === 'ACTIVE'"
           [projectId]="projectId" [scenarioId]="scenarioId" [versionId]="versionId" [status]="view.version.publicationStatus"
+          [provenanceKind]="view.provenance.kind"
           [autoOpen]="activeAction === 'EDIT'" (versionCreated)="versionCreated.emit($event)" (saved)="reloadAfterEdit()" />
         <app-version-lifecycle [version]="view.version" [provenance]="view.provenance"
           [audits]="lifecycleAudits" [operation]="lifecycleOperation" [loading]="lifecycleLoading" [error]="lifecycleError"

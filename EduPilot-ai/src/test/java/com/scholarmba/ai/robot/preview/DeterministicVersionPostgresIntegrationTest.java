@@ -566,7 +566,7 @@ class DeterministicVersionPostgresIntegrationTest {
     }
     private ScenarioFinalizationService.Step workingStep(String keyword,String argument,String state) {
         var k=validation.designCatalog(PROJECT).keywords().stream().filter(x->x.name().equals(keyword)).findFirst().orElseThrow();
-        return new ScenarioFinalizationService.Step(UUID.randomUUID(),"Étape métier à vérifier",k.id(),argument==null?List.of():List.of(argument),"MANUAL",state);
+        return new ScenarioFinalizationService.Step(UUID.randomUUID(),"Étape métier à vérifier",k.id(),argument==null?List.of():List.of(argument),"MANUAL",state,"VALIDATED".equals(state));
     }
     private ScenarioFinalizationService.View saveWork(ScenarioFinalizationService service,ScenarioFinalizationService.View v,List<ScenarioFinalizationService.Step> steps) {
         return service.save(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Save(v.revision(),v.editToken(),
@@ -604,23 +604,52 @@ class DeterministicVersionPostgresIntegrationTest {
         assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).document()).isEqualTo(saved.document());
         assertThatThrownBy(()->service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken())))
                 .hasMessage("STEP_1_UNRESOLVED");
+        assertThat(preparation.provenance(PROJECT,v.versionId())).isEmpty();
         assertThatThrownBy(()->transactions.execute(t->jdbc.update("UPDATE edupilot_test.test_robot_scenario_version SET publication_status='PUBLISHED' WHERE id=?",v.versionId())))
                 .hasMessageContaining("SCENARIO_FINALIZATION_REQUIRED");
         org.mockito.Mockito.verifyNoInteractions(ai);
     }
+    @Test void explicitBusinessConfirmationPersistsIndependentlyFromTechnicalResolution() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        var businessOnly=new ScenarioFinalizationService.Step(UUID.randomUUID(),"Vérifier que le cours est visible",null,List.of(),"MANUAL","UNRESOLVED",true);
+        var saved=saveWork(service,v,List.of(businessOnly));
+        var reloaded=service.read(PROJECT,v.scenarioId(),v.versionId());
+        assertThat(reloaded.document().steps().getFirst().businessConfirmed()).isTrue();
+        assertThat(reloaded.document().steps().getFirst().keywordId()).isNull();
+        assertThatThrownBy(()->service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken())))
+                .hasMessage("STEP_1_UNRESOLVED");
+        assertThat(preparation.provenance(PROJECT,v.versionId())).isEmpty();
+        assertThatThrownBy(()->publication.publish(PROJECT,v.scenarioId(),v.versionId())).hasMessage("DETERMINISTIC_PROVENANCE_REQUIRED");
+    }
+    @Test void changedParametersPersistAsTechnicallyUnresolvedUntilReviewedAgain() {
+        var service=assistant(org.mockito.Mockito.mock(TestSpecificationAnalysisService.class));var v=working(service);
+        var first=saveWork(service,v,List.of(workingStep("Verifier le titre de page","cours","VALIDATED")));
+        assertThat(service.read(PROJECT,v.scenarioId(),v.versionId()).document().steps().getFirst().businessConfirmed()).isTrue();
+        var previous=first.document().steps().getFirst();
+        var changed=new ScenarioFinalizationService.Step(previous.id(),previous.description(),previous.keywordId(),List.of("Cours"),"MANUAL","VALIDATED",true);
+        var savedAgain=saveWork(service,first,List.of(changed));
+        var reloaded=service.read(PROJECT,v.scenarioId(),v.versionId()).document().steps().getFirst();
+        assertThat(reloaded.state()).isEqualTo("UNRESOLVED");
+        assertThat(reloaded.businessConfirmed()).isTrue();
+        assertThat(reloaded.arguments()).containsExactly("Cours");
+        assertThatThrownBy(()->service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(savedAgain.revision(),savedAgain.editToken())))
+                .hasMessage("STEP_1_VALIDATION_REQUIRED");
+    }
     @Test void humanCatalogCompilationFollowsExistingBusinessPreparationAndPublication() {
         var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
-        var saved=saveWork(service,v,List.of(workingStep("Aller a la page EduPilot","/eleves","VALIDATED"),
-                workingStep("Verifier le titre de page","Eleves | Scholar MBA","VALIDATED")));
+        var saved=saveWork(service,v,List.of(workingStep("Aller a la page EduPilot","/cours","VALIDATED"),
+                workingStep("Verifier le titre de page","cours","VALIDATED")));
         var compiled=service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken()));
         assertThat(compiled.compiled()).isTrue();
         var origin=newOriginReader().read(PROJECT,v.scenarioId(),v.versionId());
         assertThat(origin.robotPlanAssembly().mappingRulesetVersion()).isEqualTo(CatalogPlanAssembly.RULESET);
+        assertThat(origin.robotPlanAssembly().plan().steps()).extracting("keyword").containsExactly("Aller a la page EduPilot","Verifier le titre de page");
+        assertThat(origin.robotPlanAssembly().plan().steps()).extracting(step -> step.arguments().getFirst()).containsExactly("/cours","cours");
         var review=business.review(PROJECT,v.scenarioId(),v.versionId());
         var approval=business.validate(PROJECT,v.scenarioId(),v.versionId(),review.contentHash(),UUID.randomUUID().toString());
         sourcePreparation.prepare(PROJECT,v.scenarioId(),v.versionId(),approval.id(),review.contentHash());
         var published=publication.publish(PROJECT,v.scenarioId(),v.versionId());
-        assertThat(published.robotSource()).contains("Verifier le titre de page    Eleves | Scholar MBA");
+        assertThat(published.robotSource()).contains("Verifier le titre de page    cours");
         var executable=transactions.execute(t->verifier.verifyPublished(PROJECT,v.scenarioId(),v.versionId()));
         assertThat(executable).isNotNull();
         var edit=editor();var base=edit.read(PROJECT,v.scenarioId(),v.versionId());
@@ -629,6 +658,24 @@ class DeterministicVersionPostgresIntegrationTest {
         assertThat(scenarios.findVersionById(PROJECT,derived.versionId()).orElseThrow().robotPlanJson()).isEqualTo(published.robotPlanJson());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM edupilot_test.test_robot_business_validation WHERE version_id=?",Integer.class,derived.versionId())).isZero();
         assertThatThrownBy(()->saveWork(service,compiled,compiled.document().steps())).hasMessage("SCENARIO_VERSION_NOT_DRAFT");
+        org.mockito.Mockito.verifyNoInteractions(ai);
+    }
+
+    @Test void compiledHistoricalDraftWithMissingProofCanBeExplicitlyRecompiledWithFreshEvidence() {
+        var ai=org.mockito.Mockito.mock(TestSpecificationAnalysisService.class);var service=assistant(ai);var v=working(service);
+        var saved=saveWork(service,v,List.of(workingStep("Aller a la page EduPilot","/cours","VALIDATED"),
+                workingStep("Verifier le titre de page","Cours","VALIDATED")));
+        var compiled=service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(saved.revision(),saved.editToken()));
+        var oldProof=preparation.provenance(PROJECT,v.versionId()).orElseThrow();
+        transactions.executeWithoutResult(t->jdbc.update("DELETE FROM edupilot_test.test_robot_scenario_provenance WHERE project_id=? AND version_id=?",PROJECT,v.versionId()));
+        assertThatThrownBy(()->business.review(PROJECT,v.scenarioId(),v.versionId())).hasMessage("DETERMINISTIC_PROVENANCE_REQUIRED");
+
+        var recompiled=service.compile(PROJECT,v.scenarioId(),v.versionId(),new ScenarioFinalizationService.Compile(compiled.revision(),compiled.editToken()));
+        var newProof=preparation.provenance(PROJECT,v.versionId()).orElseThrow();
+        assertThat(recompiled.compiled()).isTrue();
+        assertThat(newProof.previewId()).isNotEqualTo(oldProof.previewId());
+        assertThat(newOriginReader().read(PROJECT,v.scenarioId(),v.versionId()).kind())
+                .isEqualTo(com.scholarmba.ai.robot.scenario.provenance.ScenarioProvenanceService.Kind.DETERMINISTIC);
         org.mockito.Mockito.verifyNoInteractions(ai);
     }
     @Test void editingCompiledWorkArchivesProofAndMakesOldApprovalUnusable() {

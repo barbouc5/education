@@ -1004,6 +1004,15 @@ test('preuves d’une autre version ou publication incomplète : aucun état ter
   equal(component.steps[3].state, 'UNKNOWN', 'PUBLISHED seul ne prouve pas V11');
 });
 
+test('ancien DRAFT sans provenance explique comment établir une nouvelle preuve', () => {
+  const d = lifecycleData('historical-draft', 1);
+  const component = new VersionLifecycleComponent();
+  component.version = { ...d.version, publicationStatus: 'DRAFT' };
+  component.provenance = { projectId: project.id, scenarioId: d.scenario.id, versionId: d.version.id, kind: 'HISTORICAL', robotPlanAssembly: null };
+  assert(component.steps[0].detail.includes('Finaliser') && component.steps[0].detail.includes('sans IA'),
+    'DRAFT can be recovered by explicit deterministic compilation');
+});
+
 test('V1 et V2 ouvertes indépendamment : lectures à la demande, audits isolés et exécutions filtrées', async () => {
   const v1 = lifecycleData('v1', 1), v2 = lifecycleData('v2', 2), calls: string[] = [];
   const data = (id: string) => id === 'v1' ? v1 : v2;

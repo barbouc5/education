@@ -49,12 +49,13 @@ public class ScenarioFinalizationService {
                 var v=versions.stream().filter(x->x.versionNumber()==1).findFirst().orElseThrow();
                 var history=jdbc.queryForList("SELECT actor_id::text || ':' || actor_origin FROM edupilot_test.test_robot_finalization_history WHERE version_id=? AND revision=1",String.class,v.id());
                 var first=jdbc.queryForList("SELECT document::text FROM edupilot_test.test_robot_finalization_history WHERE version_id=? AND revision=1",String.class,v.id());
+                var requested=validateTechnicalBindings(initial(command,catalog),catalog);
                 if(history.isEmpty() || !(actor.id()+":"+actor.origin().name()).equals(history.get(0)) || first.isEmpty()
-                        || !json.decode(first.get(0),Document.class).equals(initial(command,catalog))) throw error(409,"FINALIZATION_CREATE_CONFLICT");
+                        || !json.decode(first.get(0),Document.class).equals(requested)) throw error(409,"FINALIZATION_CREATE_CONFLICT");
                 return receipt(v);
             }
             var document=initial(command,catalog); check(document);
-            checkBindings(document,catalog,false);
+            document=validateTechnicalBindings(document,catalog);
             var scenario=scenarios.createScenario(command.id(),project,document.name(),null);
             var v=scenarios.createNextVersion(UUID.randomUUID(),scenario.id(),project,document.description(),
                     json.encode(new RobotPlan("1.0",document.name(),List.of())),null,null,catalog.configurationVersion());
@@ -65,7 +66,7 @@ public class ScenarioFinalizationService {
     private static Document initial(Create c,ProjectRobotCatalogSnapshot catalog) {
         if(c.steps()!=null && c.steps().stream().anyMatch(Objects::isNull)) throw error(422,"FINALIZATION_STEP_INVALID");
         return new Document(c.name(),c.description(), c.steps()==null ? List.of() : c.steps().stream()
-                .map(s->new Step(s.id(),s.description(),catalog.keywords().stream().filter(k->k.name().equals(s.keywordName())).map(ProjectRobotKeyword::id).findFirst().orElse(null),s.arguments(),"IMPORTED_PROPOSAL","UNRESOLVED")).toList());
+                .map(s->new Step(s.id(),s.description(),catalog.keywords().stream().filter(k->k.name().equals(s.keywordName())).map(ProjectRobotKeyword::id).findFirst().orElse(null),s.arguments(),"IMPORTED_PROPOSAL","UNRESOLVED",false)).toList());
     }
     public View read(UUID project,UUID scenario,UUID version) {
         return tx.execute(t->{verifier.authorize(project,Permission.PROJECT_ACCESS);verifier.lock(project,scenario,version);
@@ -76,7 +77,7 @@ public class ScenarioFinalizationService {
             if(command==null) throw error(400,"FINALIZATION_REQUEST_INVALID");
             expected(old,command.revision(),command.editToken()); check(command.document());
             var document=normalize(command.document(),old.document());
-            checkBindings(document,old.catalog(),false);
+            document=validateTechnicalBindings(document,old.catalog());
             persist(project,version,old.revision(),document,actor,"SAVED");
             // Work is untrusted until explicitly compiled. Retain consumed previews and old audits.
             jdbc.update("UPDATE edupilot_test.test_robot_scenario_version SET robot_source=NULL,robot_source_sha256=NULL,business_description=?,robot_plan=CAST(? AS jsonb) WHERE id=? AND project_id=?",
@@ -89,11 +90,12 @@ public class ScenarioFinalizationService {
         var base=tx.execute(t->{edit(project,scenario,version);var v=view(project,scenario,version);
             if(command==null || command.mode()==null || !Set.of("ALL","MISSING").contains(command.mode())) throw error(400,"FINALIZATION_REQUEST_INVALID");
             expected(v,command.revision(),command.editToken());return v;});
-        var targets=base.document().steps().stream().filter(s->s.keywordId()==null || !"VALIDATED".equals(s.state())).toList();
+        var targets=base.document().steps().stream().filter(s->!"MANUAL".equals(s.origin())
+                && (s.keywordId()==null || !"VALIDATED".equals(s.state()))).toList();
         if("MISSING".equals(command.mode()) && targets.isEmpty()) throw error(422,"NO_UNRESOLVED_STEPS");
         String request=base.document().description();
         if("MISSING".equals(command.mode())) {
-            var locked=base.document().steps().stream().filter(s->"VALIDATED".equals(s.state())).map(s->{
+            var locked=base.document().steps().stream().filter(s->"MANUAL".equals(s.origin()) || "VALIDATED".equals(s.state())).map(s->{
                 var keyword=base.catalog().keywords().stream().filter(k->k.id().equals(s.keywordId())).map(ProjectRobotKeyword::name).findFirst().orElse("Association conservée");
                 return s.description()+" ["+keyword+" : "+String.join(", ",s.arguments())+"]";
             }).toList();
@@ -108,7 +110,7 @@ public class ScenarioFinalizationService {
         var specification=evidence.response().specification();
         if(specification!=null && specification.steps()!=null) for(var s:specification.steps()) {
             var k=base.catalog().keywords().stream().filter(x->x.name().equals(s.keywordCandidate())).findFirst().orElse(null);
-            proposed.add(new Step(UUID.randomUUID(),s.action()+(s.assertion()==null?"":" — "+s.assertion()),k==null?null:k.id(),s.data(),"AI","UNRESOLVED"));
+            proposed.add(new Step(UUID.randomUUID(),s.action()+(s.assertion()==null?"":" — "+s.assertion()),k==null?null:k.id(),s.data(),"AI","UNRESOLVED",false));
         }
         if(proposed.size()>25) throw error(422,"FINALIZATION_AI_TOO_MANY_STEPS");
         if ("MISSING".equals(command.mode()) && proposed.size()!=targets.size())
@@ -129,7 +131,7 @@ public class ScenarioFinalizationService {
             var candidates=jdbc.query("SELECT document::text FROM edupilot_test.test_robot_finalization_proposal WHERE id=? AND version_id=? AND project_id=? AND revision=? AND edit_token=?",
                     (r,n)->json.decode(r.getString(1),Document.class),command.proposalId(),version,project,old.revision(),command.editToken());
             if(candidates.isEmpty()) throw error(409,"FINALIZATION_PROPOSAL_STALE");
-            var document=candidates.get(0);check(document);checkBindings(document,old.catalog(),false);
+            var document=candidates.get(0);check(document);document=validateTechnicalBindings(document,old.catalog());
             persist(project,version,old.revision(),document,actor,"AI_ACCEPTED");
             jdbc.update("UPDATE edupilot_test.test_robot_scenario_version SET robot_source=NULL,robot_source_sha256=NULL,business_description=?,robot_plan=CAST(? AS jsonb) WHERE id=? AND project_id=?",
                     document.description(),json.encode(new RobotPlan("1.0",document.name(),List.of())),version,project);
@@ -148,8 +150,8 @@ public class ScenarioFinalizationService {
                 var stepId=step.id();
                 var prior=old.document().steps().stream().filter(x->x.id().equals(stepId)).findFirst().orElse(null);
                 if(prior!=null && ("MANUAL".equals(prior.origin()) || "REVALIDATION_REQUIRED".equals(prior.state()))) step=prior;
-                if(!old.document().description().equals(imported.description()) && "VALIDATED".equals(step.state()))
-                    step=new Step(step.id(),step.description(),step.keywordId(),step.arguments(),step.origin(),"REVALIDATION_REQUIRED");
+                if(!old.document().description().equals(imported.description()))
+                    step=new Step(step.id(),step.description(),step.keywordId(),step.arguments(),step.origin(),"VALIDATED".equals(step.state())?"REVALIDATION_REQUIRED":step.state(),false);
                 return step;
             }).toList();
             var candidate=new Document(old.document().name(),imported.description(),protectedSteps);
@@ -167,8 +169,9 @@ public class ScenarioFinalizationService {
             if(work.compiled()) {
                 try {verifier.verifyForBusiness(project,scenario,version);return work;}
                 catch(PreviewException e) {
-                    if(!"DETERMINISTIC_PREVIEW_CERTIFICATION_CHANGED".equals(e.code())) throw e;
-                    // A renewed real certificate can be rebound; never repair an invalid signature silently.
+                    if(!Set.of("DETERMINISTIC_PREVIEW_CERTIFICATION_CHANGED", "DETERMINISTIC_PROVENANCE_REQUIRED").contains(e.code())) throw e;
+                    // Rebuild only after the full current V4 assembly. Missing evidence gets a fresh proof;
+                    // invalid signatures and all other provenance failures remain fatal.
                 }
             }
             var plan=checkBindings(work.document(),catalog,true);
@@ -205,7 +208,7 @@ public class ScenarioFinalizationService {
                     long revision=r.getLong(1);var document=json.decode(r.getString(2),Document.class);
                     boolean unchanged=json.hash(catalog).equals(r.getString(4));
                     if(!unchanged) document=new Document(document.name(),document.description(),document.steps().stream()
-                        .map(x->new Step(x.id(),x.description(),x.keywordId(),x.arguments(),x.origin(),"VALIDATED".equals(x.state())?"REVALIDATION_REQUIRED":x.state())).toList());
+                        .map(x->new Step(x.id(),x.description(),x.keywordId(),x.arguments(),x.origin(),"VALIDATED".equals(x.state())?"REVALIDATION_REQUIRED":x.state(),x.businessConfirmed())).toList());
                     String editToken=token(revision,catalog);
                     var pending=jdbc.query("SELECT id,document::text FROM edupilot_test.test_robot_finalization_proposal WHERE version_id=? AND project_id=? AND revision=? AND edit_token=? ORDER BY created_at DESC,id DESC LIMIT 1",
                             (row,index)->new Proposal(row.getObject(1,UUID.class),revision,json.decode(row.getString(2),Document.class),"SAVED_PROPOSAL",List.of()),v,p,revision,editToken);
@@ -217,7 +220,7 @@ public class ScenarioFinalizationService {
             var keyword=catalog.keywords().stream().filter(k->k.name().equals(step.keyword())).findFirst().orElse(null);
             // Stable IDs for a not-yet-saved document.
             var id=UUID.nameUUIDFromBytes((v+":"+steps.size()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            steps.add(new Step(id,step.keyword(),keyword==null?null:keyword.id(),step.arguments(),"EXISTING","UNRESOLVED"));
+            steps.add(new Step(id,step.keyword(),keyword==null?null:keyword.id(),step.arguments(),"EXISTING","UNRESOLVED",false));
         }
         return new View(p,s,v,0,new Document(plan.name(),version.businessDescription(),steps),catalog,false,token(0,catalog),null);
     }
@@ -237,10 +240,16 @@ public class ScenarioFinalizationService {
         var steps=new ArrayList<Step>();
         for(var s:requested.steps()) {
             var prior=old.steps().stream().filter(x->x.id().equals(s.id())).findFirst().orElse(null);
-            boolean unchanged=prior!=null && Objects.equals(prior.keywordId(),s.keywordId()) && prior.arguments().equals(s.arguments()) && prior.description().equals(s.description());
+            boolean stepDescriptionUnchanged=prior!=null && prior.description().equals(s.description());
+            boolean bindingUnchanged=prior!=null && Objects.equals(prior.keywordId(),s.keywordId()) && prior.arguments().equals(s.arguments());
+            boolean unchanged=stepDescriptionUnchanged && bindingUnchanged;
             String state=s.state();
-            if(!old.description().equals(requested.description()) && prior!=null && "VALIDATED".equals(prior.state())) state="REVALIDATION_REQUIRED";
-            steps.add(new Step(s.id(),s.description(),s.keywordId(),s.arguments(),unchanged?prior.origin():"MANUAL",state));
+            boolean meaningUnchanged=prior!=null && stepDescriptionUnchanged && old.description().equals(requested.description());
+            if(prior!=null && !bindingUnchanged) state="UNRESOLVED";
+            else if(prior!=null && !meaningUnchanged && "VALIDATED".equals(prior.state())) state="REVALIDATION_REQUIRED";
+            // Missing legacy fields decode false. Changed text is cleared by the editor; an explicit new true is retained.
+            boolean businessConfirmed=s.businessConfirmed();
+            steps.add(new Step(s.id(),s.description(),s.keywordId(),s.arguments(),unchanged?prior.origin():"MANUAL",state,businessConfirmed));
         }
         return new Document(requested.name(),requested.description(),steps);
     }
@@ -248,11 +257,11 @@ public class ScenarioFinalizationService {
         var result=new ArrayList<Step>();int target=0;
         for(int index=0;index<base.steps().size();index++) {
             var step=base.steps().get(index);
-            if("VALIDATED".equals(step.state())) {result.add(step);continue;}
+            if("VALIDATED".equals(step.state()) || "MANUAL".equals(step.origin())) {result.add(step);continue;}
             int proposalIndex="ALL".equals(mode)?index:target++;
             if(proposalIndex<proposals.size()) {
                 var p=proposals.get(proposalIndex);
-                result.add(new Step(step.id(),p.description(),p.keywordId(),p.arguments(),"AI","UNRESOLVED"));
+                result.add(new Step(step.id(),step.description(),p.keywordId(),p.arguments(),"AI","UNRESOLVED",step.businessConfirmed()));
             } else result.add(step);
         }
         // Targeted assistance may never insert extra instructions outside the unresolved slots.
@@ -280,16 +289,46 @@ public class ScenarioFinalizationService {
                 catch(com.scholarmba.ai.robot.exception.InvalidRobotPlanException e) {throw error(422,"STEP_"+(i+1)+"_ARGUMENTS_INVALID");}
             }
             if(complete && !"VALIDATED".equals(s.state())) throw error(422,"STEP_"+(i+1)+"_VALIDATION_REQUIRED");
+            if(complete && !s.businessConfirmed()) throw error(422,"STEP_"+(i+1)+"_BUSINESS_CONFIRMATION_REQUIRED");
             steps.add(new RobotStep(k.name(),s.arguments()));
         }
         var plan=new RobotPlan("1.0",d.name(),steps);if(complete) new RobotPlanValidator().validate(plan,catalog);return plan;
+    }
+    /** Technical VALIDATED is server-produced only: every bound keyword and argument signature is checked here. */
+    static Document validateTechnicalBindings(Document document,ProjectRobotCatalogSnapshot catalog) {
+        var validator=new RobotPlanValidator();
+        var steps=document.steps().stream().map(step->{
+            if(step.keywordId()==null)
+                return new Step(step.id(),step.description(),null,step.arguments(),step.origin(),"UNRESOLVED",step.businessConfirmed());
+            var keyword=catalog.keywords().stream().filter(candidate->candidate.id().equals(step.keywordId()))
+                    .findFirst().orElseThrow(()->error(422,"FINALIZATION_KEYWORD_NOT_AUTHORIZED"));
+            String state="UNRESOLVED";
+            try {
+                validator.validate(new RobotPlan("1.0",document.name(),List.of(new RobotStep(keyword.name(),step.arguments()))),catalog);
+                state="VALIDATED";
+            } catch(com.scholarmba.ai.robot.exception.InvalidRobotPlanException ignored) {
+                // Keep the user's selection and arguments in the DRAFT; only compilation is blocked.
+            }
+            return new Step(step.id(),step.description(),step.keywordId(),step.arguments(),step.origin(),state,step.businessConfirmed());
+        }).toList();
+        return new Document(document.name(),document.description(),steps);
     }
     private String token(long revision,ProjectRobotCatalogSnapshot catalog) { return json.hash(List.of(revision,json.hash(catalog))); }
     private static void expected(View v,long revision,String token) {if(v.revision()!=revision || !v.editToken().equals(token)) throw error(409,"FINALIZATION_REVISION_STALE");}
     private static DraftScenarioCreationService.DraftReceipt receipt(StoredRobotScenarioVersion v) {return new DraftScenarioCreationService.DraftReceipt(v.scenarioId(),v.id(),v.versionNumber(),"DRAFT");}
     private static PreviewException error(int status,String code) {return new PreviewException(status,code);}
     public record Document(String name,String description,List<Step> steps) { }
-    public record Step(UUID id,String description,UUID keywordId,List<String> arguments,String origin,String state) { }
+    /**
+     * state tracks technical binding review: VALIDATED means the backend verified the keyword/arguments
+     * against the current project catalog; UNRESOLVED or REVALIDATION_REQUIRED cannot compile.
+     * businessConfirmed independently records the BA's confirmation that the step text matches the intent.
+     */
+    public record Step(UUID id,String description,UUID keywordId,List<String> arguments,String origin,String state,boolean businessConfirmed) {
+        /** Source compatibility for existing code and old documents; absent confirmation is always false. */
+        public Step(UUID id,String description,UUID keywordId,List<String> arguments,String origin,String state) {
+            this(id,description,keywordId,arguments,origin,state,false);
+        }
+    }
     public record View(UUID projectId,UUID scenarioId,UUID versionId,long revision,Document document,ProjectRobotCatalogSnapshot catalog,boolean compiled,String editToken,Proposal pendingProposal) { }
     public record Proposal(UUID id,long revision,Document document,String mappingStatus,List<String> questions) { }
     public record Create(UUID id,String name,String description,List<Seed> steps) { @JsonAnySetter public void reject(String k,Object v){throw error(400,"CLIENT_FIELD_FORBIDDEN");} }

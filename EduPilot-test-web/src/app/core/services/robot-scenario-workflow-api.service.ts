@@ -126,14 +126,21 @@ export interface StructuredVersionView {
 
 export interface FinalizationStep {
   id: string; description: string; keywordId: string | null; arguments: string[];
-  origin: string; state: 'UNRESOLVED' | 'VALIDATED' | 'REVALIDATION_REQUIRED';
+  origin: string; state: 'UNRESOLVED' | 'VALIDATED' | 'REVALIDATION_REQUIRED'; businessConfirmed: boolean;
 }
 export interface FinalizationDocument { name: string; description: string; steps: FinalizationStep[]; }
+/** Finalization returns the project snapshot shape, whose query already filters to active V4 keywords. */
+export interface FinalizationCatalogKeyword {
+  id: string; resourceId: string; name: string; normalizedName: string; businessDescription: string | null;
+  displayOrder: number;
+  arguments: { id: string; position: number; name: string; type: 'TEXT' | 'ROUTE'; maxLength: number;
+    required: boolean; allowedValues: string[] }[];
+}
 export interface FinalizationView {
   projectId: string; scenarioId: string; versionId: string; revision: number;
   document: FinalizationDocument; compiled: boolean; editToken: string;
   pendingProposal?: FinalizationProposal | null;
-  catalog: { projectId: string; configurationVersion: number; keywords: import('../models/robot-catalog.models').RobotKeywordAdmin[] };
+  catalog: { projectId: string; configurationVersion: number; keywords: FinalizationCatalogKeyword[] };
 }
 export interface FinalizationSeed { id: string; description: string; keywordName: string | null; arguments: string[]; }
 export interface FinalizationProposal { id: string; revision: number; document: FinalizationDocument; mappingStatus: string; questions: string[]; }

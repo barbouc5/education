@@ -85,7 +85,9 @@ export class VersionLifecycleComponent {
       { id: 'design' as const, shortLabel: 'Conception D6', label: 'Conception déterministe et provenance D6', section: 'metadata' as const,
         state: origin?.kind === 'DETERMINISTIC' ? 'COMPLETED' : origin?.kind === 'HISTORICAL' ? 'NOT_APPLICABLE' : 'UNKNOWN',
         detail: origin?.kind === 'DETERMINISTIC' ? `Provenance D6 persistée · catalogue V${origin.robotPlanAssembly.catalogConfigurationVersion}.`
-          : origin?.kind === 'HISTORICAL' ? 'Version historique sans provenance déterministe déclarée.' : 'Provenance inconnue ou indisponible.' },
+          : origin?.kind === 'HISTORICAL' && v.publicationStatus === 'DRAFT'
+            ? 'Ancien DRAFT sans preuve D6. Reprenez-le avec « Finaliser », enregistrez les étapes puis générez le script Robot sans IA pour établir une provenance certifiée avant validation et publication.'
+            : origin?.kind === 'HISTORICAL' ? 'Version historique sans provenance déterministe déclarée.' : 'Provenance inconnue ou indisponible.' },
       { id: 'validation' as const, shortLabel: 'Validation métier', label: 'Validation métier', section: 'audits' as const,
         state: audits ? audits.businessValidations.length ? 'COMPLETED' : 'NOT_STARTED' : 'UNKNOWN',
         detail: audits ? audits.businessValidations.length ? `${audits.businessValidations.length} audit(s) de validation enregistré(s) pour cette version.`
